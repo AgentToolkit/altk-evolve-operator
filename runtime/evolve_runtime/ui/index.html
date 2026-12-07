@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Evolve · Learning</title>
+    <link rel="stylesheet" href="./app.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="./" aria-label="Evolve home"
+          ><span class="brand-mark">e</span>Evolve</a
+        >
+        <p class="eyebrow">Memory workspace</p>
+        <nav aria-label="Main navigation">
+          <a class="nav-active" href="./" aria-current="page">Learning jobs</a>
+        </nav>
+        <div class="sidebar-note">
+          Memory belongs to your service.<br />Connect any agent.
+        </div>
+      </aside>
+      <main>
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Manage learning</p>
+            <h1>From experience to memory</h1>
+            <p class="subtitle">
+              Follow accepted work and inspect the memories it produces.
+            </p>
+          </div>
+          <span id="connection-badge" class="badge">Disconnected</span>
+        </header>
+        <section class="panel connection" aria-labelledby="connect-title">
+          <div>
+            <h2 id="connect-title">Connect to this Evolve service</h2>
+            <p id="connect-help">
+              Enter an access token for authenticated access, or leave it blank
+              for a service configured in Local mode. Tokens stay in this page's
+              memory.
+            </p>
+          </div>
+          <form id="connect-form" autocomplete="off">
+            <label for="token">Access token</label>
+            <div class="form-row">
+              <input
+                id="token"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Bearer token · optional in Local mode"
+                aria-describedby="connect-help"
+              /><button type="submit" id="connect-button">Connect</button
+              ><button
+                type="button"
+                id="disconnect-button"
+                class="secondary"
+                hidden
+              >
+                Disconnect
+              </button>
+            </div>
+          </form>
+        </section>
+        <p
+          id="notice"
+          class="notice"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+        <section
+          id="capabilities"
+          class="capabilities"
+          aria-label="Deployment capabilities"
+          hidden
+        ></section>
+        <section class="workspace" aria-label="Learning workspace">
+          <div class="panel jobs-panel">
+            <div class="section-heading">
+              <div>
+                <h2>Learning jobs</h2>
+                <p id="job-count">Connect to view your work.</p>
+              </div>
+              <button id="refresh-button" class="secondary" disabled>
+                Refresh
+              </button>
+            </div>
+            <div id="jobs" class="jobs">
+              <div class="empty">
+                Your accepted learning work will appear here.
+              </div>
+            </div>
+            <button id="more-button" class="secondary more" hidden>
+              Load more
+            </button>
+          </div>
+          <div class="panel detail-panel">
+            <div id="detail">
+              <div class="empty detail-empty">
+                <span class="empty-symbol" aria-hidden="true">↗</span>
+                <h2>Inspect a learning job</h2>
+                <p>
+                  Select a job to see its progress, processing results and
+                  source references.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <footer>
+          Scope and available operations are enforced by Evolve. This view never
+          reads the source service directly.
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>
