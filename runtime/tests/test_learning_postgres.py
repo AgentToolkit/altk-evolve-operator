@@ -142,6 +142,53 @@ def test_real_processing_job_through_mcp_and_rest(monkeypatch):
             )
             assert "synthetic secret" not in json.dumps(job)
             assert seed.search_entities(namespace, filters={"type": "fact"}) == []
+            assert job["evidence"]["event_ids"] == ["event-1"]
+            inventory = http.get(
+                "/api/evolve/memory/entities", headers=headers(auth)
+            ).json()
+            assert inventory["items"] == [] and inventory["total"] == 0
+            entity_id = job["result_refs"][0]["entity_id"]
+            assert (
+                http.get(
+                    f"/api/evolve/memory/entities/{entity_id}", headers=headers(auth)
+                ).status_code
+                == 404
+            )
+            # The explicit administrative seam remains available to later
+            # authorized review; normal personal reads must not expose candidates.
+            assert len(seed.scan_entities(namespace, filters={"type": "fact"})) == 1
+            from altk_evolve.schema.core import Entity
+
+            seed.update_entities(
+                namespace,
+                [
+                    Entity(
+                        type="fact",
+                        content="ordinary served fact",
+                        metadata={"user_id": "alice"},
+                    )
+                ],
+                enable_conflict_resolution=False,
+            )
+            visible = http.get(
+                "/api/evolve/memory/entities", headers=headers(auth)
+            ).json()
+            assert [item["content"] for item in visible["items"]] == [
+                "ordinary served fact"
+            ]
+            visible_id = visible["items"][0]["id"]
+            assert (
+                http.get(
+                    f"/api/evolve/memory/entities/{visible_id}", headers=headers(auth)
+                ).status_code
+                == 200
+            )
+            assert (
+                http.get(
+                    "/api/evolve/memory/entities", headers=headers(auth, "bob")
+                ).json()["items"]
+                == []
+            )
             duplicate = http.post(
                 "/api/evolve/learning-jobs", headers=headers(auth), json=submission()
             ).json()
