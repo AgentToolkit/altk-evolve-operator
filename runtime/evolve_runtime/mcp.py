@@ -6,6 +6,8 @@ import anyio
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
+from fastmcp.server.middleware import Middleware
+from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
 from .auth import AuthenticationError
@@ -29,23 +31,52 @@ class AuthenticatedMCP:
         token = headers.get(b"authorization", b"").decode("latin1")
         if self.local_principal is not None:
             if token:
-                return await JSONResponse({"detail": "Credentials unsupported in Local mode"}, status_code=400)(scope, receive, send)
+                return await JSONResponse(
+                    {"detail": "Credentials unsupported in Local mode"}, status_code=400
+                )(scope, receive, send)
             principal = self.local_principal
         else:
             if not token.startswith("Bearer "):
-                return await JSONResponse({"detail": "Authentication required"}, status_code=401)(scope, receive, send)
+                return await JSONResponse(
+                    {"detail": "Authentication required"}, status_code=401
+                )(scope, receive, send)
             try:
-                principal = await anyio.to_thread.run_sync(self.verifier.verify, token[7:], "evolve:read")
+                principal = await anyio.to_thread.run_sync(
+                    self.verifier.verify, token[7:], "evolve:read"
+                )
             except AuthenticationError:
-                return await JSONResponse({"detail": "Access denied"}, status_code=403)(scope, receive, send)
+                return await JSONResponse({"detail": "Access denied"}, status_code=403)(
+                    scope, receive, send
+                )
         if not self.pool.ready():
-            return await JSONResponse({"detail": "Runtime unavailable"}, status_code=503)(scope, receive, send)
+            return await JSONResponse(
+                {"detail": "Runtime unavailable"}, status_code=503
+            )(scope, receive, send)
         scope.setdefault("state", {})["evolve_principal"] = principal
         await self.app(scope, receive, send)
 
 
-def build_mcp(*, namespace, verifier, pool, local_principal=None):
-    server = FastMCP("ALTK-Evolve personal memory", strict_input_validation=True)
+def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None):
+    server = FastMCP("ALTK-Evolve memory", strict_input_validation=True)
+    write_tools = {
+        "store_user_facts",
+        "learn_from_trajectory",
+        "cancel_job",
+        "retry_job",
+    }
+
+    class AuthorizedDiscovery(Middleware):
+        async def on_list_tools(self, context, call_next):
+            available = await call_next(context)
+            principal = get_http_request().state.evolve_principal
+            return [
+                tool
+                for tool in available
+                if tool.name not in write_tools
+                or "evolve:write" in principal.permissions
+            ]
+
+    server.add_middleware(AuthorizedDiscovery())
 
     async def invoke(name, permission, **arguments):
         principal = get_http_request().state.evolve_principal
@@ -61,29 +92,103 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None):
             token = injected_client.set(client)
             try:
                 handler = getattr(mcp_server, name)
-                return handler(user_id=principal.subject, namespace_id=namespace, **arguments)
+                return handler(
+                    user_id=principal.subject, namespace_id=namespace, **arguments
+                )
             finally:
                 injected_client.reset(token)
 
         async with pool.borrow() as client:
             # Do not abandon the worker on cancellation: a borrowed database
             # connection must not return to the pool while still being used.
-            return await anyio.to_thread.run_sync(partial(run, client), abandon_on_cancel=False)
+            return await anyio.to_thread.run_sync(
+                partial(run, client), abandon_on_cancel=False
+            )
 
     @server.tool()
-    async def store_user_facts(message: str, enable_conflict_resolution: bool = False) -> str:
+    async def store_user_facts(
+        message: str, enable_conflict_resolution: bool = False
+    ) -> str:
         """Extract and save personal facts for the authenticated user."""
         if not message.strip() or len(message) > 100_000:
             raise ToolError("message must contain 1 to 100000 characters")
-        return await invoke("store_user_facts", "evolve:write", message=message,
-                            enable_conflict_resolution=enable_conflict_resolution)
+        return await invoke(
+            "store_user_facts",
+            "evolve:write",
+            message=message,
+            enable_conflict_resolution=enable_conflict_resolution,
+        )
 
     @server.tool()
     async def retrieve_user_facts(query: str | None = None, limit: int = 5) -> str:
         """Recall personal facts belonging only to the authenticated user."""
         if not 1 <= limit <= 100 or (query is not None and len(query) > 10_000):
             raise ToolError("limit must be 1 to 100 and query at most 10000 characters")
-        return await invoke("retrieve_user_facts", "evolve:read", query=query, limit=limit)
+        return await invoke(
+            "retrieve_user_facts", "evolve:read", query=query, limit=limit
+        )
+
+    if learning is not None:
+
+        @server.tool()
+        async def capabilities() -> dict:
+            """Describe this deployment's supported, authorized memory operations."""
+            return learning.capabilities(get_http_request().state.evolve_principal)
+
+        if learning.supported:
+            from altk_evolve.learning import LearningSubmission
+
+            async def learning_call(operation, **arguments):
+                try:
+                    return await learning.invoke(
+                        get_http_request().state.evolve_principal,
+                        operation,
+                        **arguments,
+                    )
+                except HTTPException as exc:
+                    raise ToolError(exc.detail) from None
+
+            @server.tool()
+            async def learn_from_trajectory(submission: LearningSubmission) -> dict:
+                """Accept a durable external-history learning job; retain bounded temporary input, not a permanent archive."""
+                return await learning_call("submit", submission=submission)
+
+            @server.tool()
+            async def read_job(job_id: str) -> dict:
+                """Read an authorized learning job receipt without raw conversation input."""
+                return await learning_call("get", job_id=job_id)
+
+            @server.tool()
+            async def list_jobs(limit: int = 50, cursor: str | None = None) -> dict:
+                """List only this principal's learning jobs."""
+                if not 1 <= limit <= 100 or (
+                    cursor is not None and (not cursor.isdigit() or len(cursor) > 10)
+                ):
+                    raise ToolError("Invalid pagination")
+                offset = int(cursor or "0")
+                items = await learning_call("list", limit=limit, offset=offset)
+                return {
+                    "items": items,
+                    "next_cursor": str(offset + limit) if len(items) == limit else None,
+                }
+
+            @server.tool()
+            async def cancel_job(job_id: str, expected_revision: int) -> dict:
+                """Cancel an authorized job at the observed revision."""
+                if expected_revision < 1:
+                    raise ToolError("Invalid revision")
+                return await learning_call(
+                    "cancel", job_id=job_id, expected_revision=expected_revision
+                )
+
+            @server.tool()
+            async def retry_job(job_id: str, expected_revision: int) -> dict:
+                """Explicitly retry an eligible failed job at the observed revision."""
+                if expected_revision < 1:
+                    raise ToolError("Invalid revision")
+                return await learning_call(
+                    "retry", job_id=job_id, expected_revision=expected_revision
+                )
 
     http_app = server.http_app(path="/", stateless_http=True, json_response=True)
     return http_app, AuthenticatedMCP(http_app, verifier, pool, local_principal)

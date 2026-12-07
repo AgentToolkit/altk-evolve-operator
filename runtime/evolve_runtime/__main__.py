@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from .learning import LearningSettings
 
 
 class RuntimeSettings(BaseModel):
@@ -14,6 +15,9 @@ class RuntimeSettings(BaseModel):
     instance_id: str = Field(min_length=1)
     auth_mode: Literal["OIDC", "Local"] = "OIDC"
     local_user_id: str | None = None
+    application_id: str = Field(default="defaultapplication", min_length=1)
+    history_mode: Literal["external", "managed"] = "external"
+    learning: LearningSettings = Field(default_factory=LearningSettings)
     issuer: str = ""
     audiences: list[str] = Field(default_factory=list)
     postgres_secret: Path
@@ -27,8 +31,18 @@ class RuntimeSettings(BaseModel):
         if self.auth_mode == "OIDC":
             if not self.issuer or not self.audiences or self.local_user_id is not None:
                 raise ValueError("OIDC requires issuer/audiences and no local identity")
-        elif not self.local_user_id or not self.local_user_id.strip() or self.local_user_id.strip() in {"default", "default_user"}:
+        elif (
+            not self.local_user_id
+            or not self.local_user_id.strip()
+            or self.local_user_id.strip() in {"default", "default_user"}
+        ):
             raise ValueError("Local mode requires explicit local_user_id")
+        if self.learning.enabled and (
+            self.history_mode != "external" or not self.learning.allowed_profiles
+        ):
+            raise ValueError(
+                "Learning requires external mode and explicit allowed profiles"
+            )
         return self
 
 
@@ -48,7 +62,9 @@ def load_application(path):
     from .protection import protection_config
 
     settings = RuntimeSettings.model_validate_json(Path(path).read_text())
-    credentials = DatabaseCredentials.model_validate_json(settings.postgres_secret.read_text())
+    credentials = DatabaseCredentials.model_validate_json(
+        settings.postgres_secret.read_text()
+    )
     database = PostgresDBSettings(
         _env_file=None,
         host=credentials.host,
@@ -72,7 +88,9 @@ def load_application(path):
     if settings.observation is not None:
         from .observation import ObservationIdentity
 
-        observation = ObservationIdentity(**settings.observation, pod_uid=os.environ["EVOLVE_POD_UID"])
+        observation = ObservationIdentity(
+            **settings.observation, pod_uid=os.environ["EVOLVE_POD_UID"]
+        )
     return create_application(
         config=config,
         namespace=settings.namespace,
@@ -83,6 +101,9 @@ def load_application(path):
         observation=observation,
         auth_mode=settings.auth_mode,
         local_user_id=settings.local_user_id,
+        application_id=settings.application_id,
+        history_mode=settings.history_mode,
+        learning_settings=settings.learning,
     )
 
 

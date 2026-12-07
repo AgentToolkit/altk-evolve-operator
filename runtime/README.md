@@ -159,3 +159,82 @@ RSA-signed OIDC claims, native Evolve handlers, filesystem persistence, concurre
 two-user isolation, rejected tenant/identity/scope overrides, lifecycle shutdown,
 and explicit Local mode. Extraction is deterministic in this offline suite; real
 LLM, pgvector and cluster acceptance require separate integration execution.
+
+## Durable learning preview
+
+With a compatible upstream learning-service build, the runtime can accept durable
+learning jobs from external history. This preview defaults to disabled. Configure:
+
+```json
+{
+  "application_id": "my-application",
+  "history_mode": "external",
+  "learning": {
+    "enabled": true,
+    "allowed_profiles": ["application-learning"],
+    "input_ttl_seconds": 86400,
+    "max_attempts": 3,
+    "lease_seconds": 60,
+    "max_input_bytes": 1048576,
+    "poll_seconds": 1
+  }
+}
+```
+
+An administrator must create an allowed, nonempty processing profile before
+submission. This host does not expose the unscoped native profile API. Tenant,
+namespace, subject and application form the trusted job scope; application is
+fixed configuration, never a caller-selected JSON field. OIDC and fixed-identity
+Local authentication both work. Managed-history storage is not implemented in
+this preview: enabling learning with `history_mode: managed` fails configuration
+validation, and disabled managed mode advertises no archive or learning operation.
+
+Authenticated `GET /api/evolve/capabilities` and
+`GET /api/evolve/openapi.json` describe the applicable supported operations.
+MCP `tools/list` omits mutations for read-only credentials; calling them directly
+still fails authorization. MCP and REST use the same service and scope:
+
+| REST | MCP | Permission |
+|---|---|---|
+| `POST /api/evolve/learning-jobs` | `learn_from_trajectory(submission)` | read + write |
+| `GET /api/evolve/learning-jobs?limit=50&cursor=0` | `list_jobs(limit=50, cursor=null)` | read |
+| `GET /api/evolve/learning-jobs/{job_id}` | `read_job(job_id)` | read |
+| `POST /api/evolve/learning-jobs/{job_id}/cancel` | `cancel_job(job_id, expected_revision)` | read + write |
+| `POST /api/evolve/learning-jobs/{job_id}/retry` | `retry_job(job_id, expected_revision)` | read + write |
+
+REST submission accepts the core `LearningSubmission` object directly; MCP wraps
+it in the named `submission` argument. It contains `submission_id`, `trajectory`
+(with mandatory stable batch identity), `processing_profile`, and `evidence`.
+REST cancel/retry bodies contain only `expected_revision`. Same-input retries
+return the original job; changed input under the same submission ID conflicts.
+Corrections require a new batch revision and submission ID. Job reads/actions
+cannot cross user/application scope. Status responses expose scoped receipts and
+evidence references, never transient conversation payloads or provider errors.
+
+A succeeded job means processing completed. `result_status: pending_evidence`
+means candidate output is not yet validated for serving; normal retrieval excludes
+it. Result IDs and source references do not establish claim-level evidence validity.
+The optional Evolve-owned `/ui/` view uses the same scoped APIs and needs no customer
+agent UI integration; static assets are included when that UI is packaged.
+
+Temporary input is plaintext in PostgreSQL, bounded by the configured TTL; this
+preview does not provide application-level encryption. Database, volume and backup
+protection are deployment responsibilities, and live-table purge does not erase
+historical WAL/backups. Immutable receipts/digests/evidence references can outlive
+input. An existing profile's settings and revision are pinned at acceptance.
+
+One extra exclusive learning client initializes before HTTP admission. It is reused
+by the worker without resetting process-global hooks; request operations borrow
+from the existing bounded pool. Queue transactions and worker heartbeats use
+additional short-lived connections, so database capacity planning must include
+those connections in addition to entity clients and retention workers. Worker
+infrastructure failure stops admission; provider/model execution still relies on
+configured timeouts and the process termination deadline during shutdown.
+
+Validation: `tests/test_learning_api.py` covers transport/mode/authentication
+parity and cross-user rejection with core schemas plus a scoped fake service;
+`test_learning_worker.py` covers ownership during drain and failed supervision.
+`test_learning_postgres.py` uses a disposable PostgreSQL admin DSN in
+`EVOLVE_LEARNING_TEST_DSN`, creates and removes its own database, and executes
+native processing through authenticated MCP and REST. Its embeddings/processor
+are deterministic; it does not claim live-model or cluster fault qualification.

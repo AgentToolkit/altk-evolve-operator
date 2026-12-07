@@ -16,3 +16,6 @@ include = ["evolve_runtime*"]
 
 [tool.pytest.ini_options]
 markers = ["unit: offline unit and component tests", "integration: tests requiring disposable services"]
+
+[tool.setuptools.package-data]
+evolve_runtime = ["ui/*"]
