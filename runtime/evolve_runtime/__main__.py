@@ -134,7 +134,10 @@ def main():
         if args.http and settings.auth_mode != "Local":
             parser.error("--http requires explicitly configured Local authentication")
         app = load_application(args.config)
-    except Exception:
+    except Exception as exc:
+        from .diagnostics import failure
+
+        failure("startup", exc)
         # Validation errors can include Secret input; do not log their contents.
         parser.exit(2, "Runtime configuration failed validation or initialization\n")
     uvicorn.run(
