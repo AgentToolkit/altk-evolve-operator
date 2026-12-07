@@ -1,0 +1,71 @@
+name: ${COMPOSE_PROJECT_NAME:-evolve-local}
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg17-bookworm
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+    secrets:
+      - admin_password
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./.local/init.sql:/local-config/init.sql:ro
+      - ./.local/postgres.crt:/certs/server.crt:ro
+      - ./.local/postgres.key:/certs/server.key:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /run/evolve-tls
+        cp /certs/server.crt /run/evolve-tls/server.crt
+        cp /certs/server.key /run/evolve-tls/server.key
+        chown -R postgres:postgres /run/evolve-tls
+        chmod 600 /run/evolve-tls/server.key
+        cp /local-config/init.sql /docker-entrypoint-initdb.d/10-evolve.sql
+        chown postgres:postgres /docker-entrypoint-initdb.d/10-evolve.sql
+        chmod 600 /docker-entrypoint-initdb.d/10-evolve.sql
+        export POSTGRES_PASSWORD="$$(cat /run/secrets/admin_password)"
+        unset POSTGRES_PASSWORD_FILE
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/evolve-tls/server.crt -c ssl_key_file=/run/evolve-tls/server.key
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  evolve:
+    image: ${EVOLVE_RUNTIME_IMAGE:-altk-evolve-runtime:local}
+    user: "${EVOLVE_LOCAL_UID:-65532}:${EVOLVE_LOCAL_GID:-65532}"
+    pull_policy: never
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${EVOLVE_LOCAL_PORT:-18080}:8080"
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /local/ca.crt
+    volumes:
+      - ./.local/runtime.json:/local/runtime.json:ro
+      - ./.local/connection.json:/local/connection.json:ro
+      - ./.local/inference.json:/local/inference.json:ro
+      - ./.local/ca.crt:/local/ca.crt:ro
+      - ./start.py:/start.py:ro
+    entrypoint: ["python", "/start.py"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+    restart: unless-stopped
+volumes:
+  postgres:
+secrets:
+  admin_password:
+    file: ./.local/admin-password

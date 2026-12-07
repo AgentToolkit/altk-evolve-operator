@@ -9,7 +9,8 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY --from=evolve pyproject.toml README.md /src/evolve/
 COPY --from=evolve altk_evolve /src/evolve/altk_evolve
 COPY runtime /src/runtime
-RUN pip install '/src/evolve[server,pgvector,fastembed]' /src/runtime
+RUN pip install '/src/evolve[server,pgvector,fastembed,pii-regex,secrets]' /src/runtime
+RUN python /src/runtime/check_protection_image.py
 ENV FASTEMBED_CACHE_PATH=/opt/models
 RUN python -c 'from fastembed import TextEmbedding; m=TextEmbedding(model_name="BAAI/bge-small-en-v1.5",cache_dir="/opt/models"); assert len(next(m.embed(["offline embedding validation"]))) == 384'
 RUN chmod -R a+rX /opt/models && pip freeze > /opt/dependencies.txt
