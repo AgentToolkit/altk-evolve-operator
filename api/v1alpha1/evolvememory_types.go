@@ -88,7 +88,20 @@ type EvolveMemorySpecEmbedding struct {
 // +kubebuilder:validation:MinLength=1
 // +kubebuilder:validation:MaxLength=256
 type EvolveMemorySpecAuthAudiencesItem = string
+
+// +kubebuilder:validation:XValidation:rule="self.mode == 'Local' ? (has(self.localUserID) && !has(self.issuerURL) && !has(self.audiences)) : (has(self.issuerURL) && has(self.audiences) && !has(self.localUserID))",message="Local requires a fixed localUserID only; OIDC requires issuerURL and audiences only."
 type EvolveMemorySpecAuth struct {
+	// Mode is explicit; Local is a single-owner deployment without authentication.
+	// +kubebuilder:validation:Enum=OIDC;Local
+	// +kubebuilder:default=OIDC
+	// +optional
+	Mode string `json:"mode,omitempty"`
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern="^[^\\s]+$"
+	// +kubebuilder:validation:XValidation:rule="self != 'default' && self != 'default_user'",message="An explicit local identity is required."
+	// +optional
+	LocalUserID string `json:"localUserID,omitempty"`
 	// CABundleSecretRef optionally supplies ca.crt for outbound HTTPS trust.
 	// The bundle must include every CA required by the issuer and model endpoint.
 	// +optional
@@ -96,11 +109,13 @@ type EvolveMemorySpecAuth struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern="^https://[^\\s/@?#]+(/[^\\s?#]*)?$"
-	IssuerURL string `json:"issuerURL"`
+	// +optional
+	IssuerURL string `json:"issuerURL,omitempty"`
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=8
 	// +listType=set
-	Audiences []EvolveMemorySpecAuthAudiencesItem `json:"audiences"`
+	// +optional
+	Audiences []EvolveMemorySpecAuthAudiencesItem `json:"audiences,omitempty"`
 }
 type EvolveMemorySpecServiceTlsSecretRef struct {
 	// +kubebuilder:validation:MinLength=1
@@ -143,7 +158,6 @@ type EvolveMemorySpecRetention struct {
 // ApplicationID and HistoryMode are deployment-wide runtime semantics even
 // though they are grouped here for backwards-compatible feature opt-in.
 // +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.allowedProfiles) && self.allowedProfiles.size() > 0)",message="Enabled learning requires an explicit profile allowlist."
-// +kubebuilder:validation:XValidation:rule="!self.enabled || self.historyMode == 'external'",message="Managed-history learning is not implemented."
 type EvolveMemorySpecLearning struct {
 	// +kubebuilder:default=false
 	// +optional
@@ -156,7 +170,7 @@ type EvolveMemorySpecLearning struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Application identity is immutable once configured."
 	// +optional
 	ApplicationID string `json:"applicationID,omitempty"`
-	// Managed is reserved for a disabled deployment; it does not enable an archive.
+	// Managed stores conversation history; external keeps the configured source authoritative.
 	// +kubebuilder:validation:Enum="external";"managed"
 	// +kubebuilder:default="external"
 	// +optional
@@ -239,7 +253,11 @@ type EvolveMemorySpecResources struct {
 }
 
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.learning) || has(self.learning)",message="Once configured, learning settings must remain present; disable learning with enabled=false."
+// +kubebuilder:validation:XValidation:rule="!has(self.sourcesSecretRef) || (has(self.learning) && self.learning.enabled && self.learning.historyMode == 'external')",message="Sources require enabled external-history learning."
 type EvolveMemorySpec struct {
+	// SourcesSecretRef contains sources.json with administrator-configured connector credentials and bindings.
+	// +optional
+	SourcesSecretRef *EvolveMemorySpecModelCredentialsSecretRef `json:"sourcesSecretRef,omitempty"`
 	// Redaction masks structured personal identifiers and credentials on writes and LLM egress.
 	// +kubebuilder:default=false
 	// +optional
@@ -260,7 +278,7 @@ type EvolveMemorySpec struct {
 	Model       EvolveMemorySpecModel   `json:"model"`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Field is immutable in v1alpha1; migration requires a separate workflow."
 	Embedding EvolveMemorySpecEmbedding `json:"embedding"`
-	// +kubebuilder:validation:XValidation:rule="self.issuerURL == oldSelf.issuerURL && self.audiences.size() == oldSelf.audiences.size() && self.audiences.all(a, a in oldSelf.audiences)",message="Issuer and accepted audience set are immutable in v1alpha1."
+	// +kubebuilder:validation:XValidation:rule="self.mode == oldSelf.mode && (self.mode == 'Local' ? self.localUserID == oldSelf.localUserID : (self.issuerURL == oldSelf.issuerURL && self.audiences.size() == oldSelf.audiences.size() && self.audiences.all(a, a in oldSelf.audiences)))",message="Authentication mode and identity binding are immutable in v1alpha1."
 	Auth    EvolveMemorySpecAuth    `json:"auth"`
 	Service EvolveMemorySpecService `json:"service"`
 	Network EvolveMemorySpecNetwork `json:"network"`

@@ -36,6 +36,12 @@ func Objects(m *v1.EvolveMemory, r catalog.Release, revision string, dns, probes
 		"observation":     map[string]string{"revision": revision, "binding_id": m.Spec.Storage.BindingID, "image": r.Image},
 		"postgres_secret": "/run/secrets/postgres/connection.json", "embedding_model": "BAAI/bge-small-en-v1.5", "concurrency": m.Spec.Runtime.Concurrency,
 	}
+	if m.Spec.Auth.Mode == "Local" {
+		runtimeConfig["auth_mode"] = "Local"
+		runtimeConfig["local_user_id"] = m.Spec.Auth.LocalUserID
+		delete(runtimeConfig, "issuer")
+		delete(runtimeConfig, "audiences")
+	}
 	if learning := m.Spec.Learning; learning != nil {
 		applicationID, historyMode := learning.ApplicationID, learning.HistoryMode
 		if applicationID == "" {
@@ -56,6 +62,7 @@ func Objects(m *v1.EvolveMemory, r catalog.Release, revision string, dns, probes
 			"max_input_bytes":   ptr.Deref(learning.MaxInputBytes, 1048576),
 		}
 	}
+	if m.Spec.SourcesSecretRef != nil { runtimeConfig["sources_secret"] = "/run/secrets/sources/sources.json" }
 	config, _ := json.Marshal(runtimeConfig)
 	cm := &core.ConfigMap{ObjectMeta: Meta(m, "-config"), Data: map[string]string{"runtime.json": string(config)}}
 	sa := &core.ServiceAccount{ObjectMeta: Meta(m, "-runtime"), AutomountServiceAccountToken: ptr.To(false)}
@@ -84,6 +91,11 @@ func Objects(m *v1.EvolveMemory, r catalog.Release, revision string, dns, probes
 	}
 
 	deployment := &apps.Deployment{ObjectMeta: Meta(m, "-runtime"), Spec: apps.DeploymentSpec{MinReadySeconds: 10, ProgressDeadlineSeconds: ptr.To[int32](600), Strategy: apps.DeploymentStrategy{Type: apps.RollingUpdateDeploymentStrategyType, RollingUpdate: &apps.RollingUpdateDeployment{MaxSurge: ptr.To(intstr.FromInt32(1)), MaxUnavailable: ptr.To(intstr.FromInt32(0))}}, Selector: &metav1.LabelSelector{MatchLabels: labels}, Template: core.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: map[string]string{"evolve.agenttoolkit.github.io/revision": revision}}, Spec: core.PodSpec{TopologySpreadConstraints: []core.TopologySpreadConstraint{{MaxSkew: 1, TopologyKey: "kubernetes.io/hostname", WhenUnsatisfiable: core.ScheduleAnyway, LabelSelector: &metav1.LabelSelector{MatchLabels: labels}}}, ServiceAccountName: sa.Name, AutomountServiceAccountToken: ptr.To(false), TerminationGracePeriodSeconds: ptr.To[int64](120), SecurityContext: &core.PodSecurityContext{RunAsNonRoot: ptr.To(true), SeccompProfile: &core.SeccompProfile{Type: core.SeccompProfileTypeRuntimeDefault}}, Volumes: volumes, Containers: []core.Container{{Name: "runtime", Image: r.Image, Args: []string{"--config=/etc/evolve/runtime.json", "--tls-cert=/run/secrets/tls/tls.crt", "--tls-key=/run/secrets/tls/tls.key"}, Ports: []core.ContainerPort{{Name: "https", ContainerPort: 8443}}, Env: []core.EnvVar{{Name: "EVOLVE_POD_UID", ValueFrom: &core.EnvVarSource{FieldRef: &core.ObjectFieldSelector{FieldPath: "metadata.uid"}}}, {Name: "HOME", Value: "/tmp"}, {Name: "EVOLVE_MODEL_NAME", Value: m.Spec.Model.Name}, {Name: "OPENAI_BASE_URL", Value: m.Spec.Model.BaseURL}, {Name: "OPENAI_API_KEY", ValueFrom: &core.EnvVarSource{SecretKeyRef: &core.SecretKeySelector{LocalObjectReference: core.LocalObjectReference{Name: m.Spec.Model.CredentialsSecretRef.Name}, Key: "apiKey"}}}, {Name: "PGSSLMODE", Value: "verify-full"}, {Name: "PGSSLROOTCERT", Value: "/run/secrets/postgres/ca.crt"}}, VolumeMounts: mounts, Resources: resources, SecurityContext: &core.SecurityContext{AllowPrivilegeEscalation: ptr.To(false), ReadOnlyRootFilesystem: ptr.To(true), Capabilities: &core.Capabilities{Drop: []core.Capability{"ALL"}}}, LivenessProbe: probe("/livez"), ReadinessProbe: probe("/readyz"), StartupProbe: startup}}}}}}
+	if m.Spec.SourcesSecretRef != nil {
+		pod := &deployment.Spec.Template.Spec
+		pod.Volumes = append(pod.Volumes, core.Volume{Name: "sources", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: m.Spec.SourcesSecretRef.Name}}})
+		pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, core.VolumeMount{Name: "sources", MountPath: "/run/secrets/sources", ReadOnly: true})
+	}
 	if m.Spec.Auth.CABundleSecretRef != nil {
 		pod := &deployment.Spec.Template.Spec
 		pod.Volumes = append(pod.Volumes, core.Volume{Name: "https-ca", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: m.Spec.Auth.CABundleSecretRef.Name}}})

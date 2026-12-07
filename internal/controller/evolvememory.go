@@ -144,6 +144,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return r.finish(ctx, m, base)
 		}
 	}
+	if m.Spec.SourcesSecretRef != nil && len(secrets[len(secrets)-1].Data["sources.json"]) == 0 {
+		condition(m, "DependenciesReady", false, "SecretInvalid", "Source configuration Secret must contain sources.json.")
+		condition(m, "Ready", false, "DependenciesUnavailable", "Required source configuration unavailable.")
+		return r.finish(ctx, m, base)
+	}
 	condition(m, "DependenciesReady", true, "Available", "Referenced dependencies are resolved.")
 	m.Status.DesiredRevision = revision.Desired(m.Spec, release, secrets)
 	storage, endpoint, e := r.storage(ctx, m)
@@ -404,6 +409,7 @@ func secretNames(m *v1.EvolveMemory) []string {
 	if m.Spec.Auth.CABundleSecretRef != nil {
 		names = append(names, m.Spec.Auth.CABundleSecretRef.Name)
 	}
+	if m.Spec.SourcesSecretRef != nil { names = append(names, m.Spec.SourcesSecretRef.Name) }
 	return names
 }
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {

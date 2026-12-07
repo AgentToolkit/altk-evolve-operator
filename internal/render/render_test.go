@@ -158,3 +158,19 @@ func TestLearningConfigurationIsExplicitAndBounded(t *testing.T) {
 		t.Fatal("explicit settings lost during rendering")
 	}
 }
+
+func TestLocalAuthAndSourceSecretRendering(t *testing.T) {
+	data, _ := os.ReadFile("../../config/samples/evolvememory.yaml")
+	m := &v1.EvolveMemory{}; _ = yaml.Unmarshal(data,m)
+	m.Spec.Auth = v1.EvolveMemorySpecAuth{Mode:"Local",LocalUserID:"local-owner"}
+	m.Spec.SourcesSecretRef = &v1.EvolveMemorySpecModelCredentialsSecretRef{Name:"source-credentials"}
+	objects := Objects(m,catalog.Release{Image:"test"},"rev",nil,nil)
+	for _, obj := range objects { switch value := obj.(type) {
+	case *core.ConfigMap:
+		var config map[string]any; _ = json.Unmarshal([]byte(value.Data["runtime.json"]),&config)
+		if config["auth_mode"] != "Local" || config["local_user_id"] != "local-owner" || config["issuer"] != nil || config["sources_secret"] != "/run/secrets/sources/sources.json" { t.Fatal("local/source configuration incorrect") }
+	case *apps.Deployment:
+		found := false; for _, volume := range value.Spec.Template.Spec.Volumes { if volume.Name == "sources" && volume.Secret.SecretName == "source-credentials" { found=true } }
+		if !found { t.Fatal("source secret not mounted") }
+	}}
+}

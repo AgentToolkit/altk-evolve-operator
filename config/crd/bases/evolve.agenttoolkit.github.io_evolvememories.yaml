@@ -68,14 +68,35 @@ spec:
                     minLength: 1
                     pattern: ^https://[^\s/@?#]+(/[^\s?#]*)?$
                     type: string
-                required:
-                - audiences
-                - issuerURL
+                  localUserID:
+                    maxLength: 256
+                    minLength: 1
+                    pattern: ^[^\s]+$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: An explicit local identity is required.
+                      rule: self != 'default' && self != 'default_user'
+                  mode:
+                    default: OIDC
+                    description: Mode is explicit; Local is a single-owner deployment
+                      without authentication.
+                    enum:
+                    - OIDC
+                    - Local
+                    type: string
                 type: object
                 x-kubernetes-validations:
-                - message: Issuer and accepted audience set are immutable in v1alpha1.
-                  rule: self.issuerURL == oldSelf.issuerURL && self.audiences.size()
-                    == oldSelf.audiences.size() && self.audiences.all(a, a in oldSelf.audiences)
+                - message: Authentication mode and identity binding are immutable
+                    in v1alpha1.
+                  rule: 'self.mode == oldSelf.mode && (self.mode == ''Local'' ? self.localUserID
+                    == oldSelf.localUserID : (self.issuerURL == oldSelf.issuerURL
+                    && self.audiences.size() == oldSelf.audiences.size() && self.audiences.all(a,
+                    a in oldSelf.audiences)))'
+                - message: Local requires a fixed localUserID only; OIDC requires
+                    issuerURL and audiences only.
+                  rule: 'self.mode == ''Local'' ? (has(self.localUserID) && !has(self.issuerURL)
+                    && !has(self.audiences)) : (has(self.issuerURL) && has(self.audiences)
+                    && !has(self.localUserID))'
               embedding:
                 properties:
                   profile:
@@ -121,8 +142,8 @@ spec:
                     type: boolean
                   historyMode:
                     default: external
-                    description: Managed is reserved for a disabled deployment; it
-                      does not enable an archive.
+                    description: Managed stores conversation history; external keeps
+                      the configured source authoritative.
                     enum:
                     - external
                     - managed
@@ -156,8 +177,6 @@ spec:
                 - message: Enabled learning requires an explicit profile allowlist.
                   rule: '!self.enabled || (has(self.allowedProfiles) && self.allowedProfiles.size()
                     > 0)'
-                - message: Managed-history learning is not implemented.
-                  rule: '!self.enabled || self.historyMode == ''external'''
               lifecycle:
                 default:
                   dataDeletionPolicy: Delete
@@ -344,6 +363,18 @@ spec:
                 required:
                 - tlsSecretRef
                 type: object
+              sourcesSecretRef:
+                description: SourcesSecretRef contains sources.json with administrator-configured
+                  connector credentials and bindings.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                    type: string
+                required:
+                - name
+                type: object
               storage:
                 properties:
                   bindingID:
@@ -406,6 +437,9 @@ spec:
             - message: Once configured, learning settings must remain present; disable
                 learning with enabled=false.
               rule: '!has(oldSelf.learning) || has(self.learning)'
+            - message: Sources require enabled external-history learning.
+              rule: '!has(self.sourcesSecretRef) || (has(self.learning) && self.learning.enabled
+                && self.learning.historyMode == ''external'')'
           status:
             properties:
               appliedRevision:

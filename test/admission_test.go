@@ -112,6 +112,18 @@ func TestAdmission(t *testing.T) {
 			t.Fatal("empty audience admitted")
 		}
 	})
+	t.Run("local-auth-mode", func(t *testing.T) {
+		m := original.DeepCopy()
+		m.Name = "local-mode"
+		m.ResourceVersion = ""
+		m.UID = ""
+		m.Spec.Auth = v1.EvolveMemorySpecAuth{Mode:"Local", LocalUserID:"local-owner"}
+		if err := c.Create(ctx,m); err != nil { t.Fatal(err) }
+		bad := m.DeepCopy(); bad.Spec.Auth.LocalUserID = "other"
+		if err := c.Update(ctx,bad); err == nil { t.Fatal("local identity mutation admitted") }
+		bad = m.DeepCopy(); bad.Name = "mixed-auth"; bad.ResourceVersion = ""; bad.UID = ""; bad.Spec.Auth.IssuerURL = "https://issuer.example"
+		if err := c.Create(ctx,bad); err == nil { t.Fatal("mixed authentication accepted") }
+	})
 	t.Run("learning-defaults-and-transitions", func(t *testing.T) {
 		m := original.DeepCopy()
 		m.Name = "learning"
@@ -127,11 +139,7 @@ func TestAdmission(t *testing.T) {
 		}
 		for name, change := range map[string]func(*v1.EvolveMemory){
 			"missing-allowlist": func(v *v1.EvolveMemory) { v.Spec.Learning.Enabled = true },
-			"managed-enabled": func(v *v1.EvolveMemory) {
-				v.Spec.Learning.Enabled = true
-				v.Spec.Learning.AllowedProfiles = []string{"facts"}
-				v.Spec.Learning.HistoryMode = "managed"
-			},
+            "source-without-learning": func(v *v1.EvolveMemory) { v.Spec.SourcesSecretRef = &v1.EvolveMemorySpecModelCredentialsSecretRef{Name:"sources"} },
 			"identity-change":           func(v *v1.EvolveMemory) { v.Spec.Learning.ApplicationID = "otherapplication" },
 			"remove-settings":           func(v *v1.EvolveMemory) { v.Spec.Learning = nil },
 			"lease-above-runtime-bound": func(v *v1.EvolveMemory) { value := int32(601); v.Spec.Learning.LeaseSeconds = &value },
@@ -147,6 +155,7 @@ func TestAdmission(t *testing.T) {
 			})
 		}
 		m.Spec.Learning.Enabled = true
+		m.Spec.Learning.HistoryMode = "managed"
 		m.Spec.Learning.AllowedProfiles = []string{"facts"}
 		if err := c.Update(ctx, m); err != nil {
 			t.Fatal("valid enable failed:", err)

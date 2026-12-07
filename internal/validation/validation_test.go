@@ -53,7 +53,6 @@ func TestLearningBoundsAndMode(t *testing.T) {
 		"blank profile":      func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = []string{" "} },
 		"duplicate profiles": func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = []string{"facts", "facts"} },
 		"too many profiles":  func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = make([]string, 65) },
-		"managed enabled":    func(l *v1.EvolveMemorySpecLearning) { l.HistoryMode = "managed" },
 		"unknown history":    func(l *v1.EvolveMemorySpecLearning) { l.HistoryMode = "other" },
 		"blank app":          func(l *v1.EvolveMemorySpecLearning) { l.ApplicationID = " " },
 		"short ttl":          func(l *v1.EvolveMemorySpecLearning) { l.InputTTLSeconds = i(59) },
@@ -74,7 +73,7 @@ func TestLearningBoundsAndMode(t *testing.T) {
 			}
 		})
 	}
-	if err := learningSettings(&v1.EvolveMemorySpecLearning{HistoryMode: "managed"}); err != nil {
-		t.Fatal("disabled managed configuration rejected:", err)
+	if err := learningSettings(&v1.EvolveMemorySpecLearning{Enabled: true, AllowedProfiles: []string{"facts"}, HistoryMode: "managed"}); err != nil {
+		t.Fatal("managed configuration rejected:", err)
 	}
 }

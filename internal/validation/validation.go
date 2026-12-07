@@ -16,6 +16,7 @@ import (
 )
 
 func Spec(s v1.EvolveMemorySpec) error {
+	if s.SourcesSecretRef != nil && (s.Learning == nil || !s.Learning.Enabled || s.Learning.HistoryMode == "managed") { return errors.New("source connectors require enabled external learning") }
 	if err := learningSettings(s.Learning); err != nil {
 		return err
 	}
@@ -25,7 +26,16 @@ func Spec(s v1.EvolveMemorySpec) error {
 	if strings.ContainsAny(s.Runtime.Image, " \t\r\n") {
 		return errors.New("runtime image must not contain whitespace")
 	}
-	for _, raw := range []string{s.Model.BaseURL, s.Auth.IssuerURL} {
+	endpoints := []string{s.Model.BaseURL}
+	if s.Auth.Mode == "Local" {
+		if strings.TrimSpace(s.Auth.LocalUserID) == "" || s.Auth.LocalUserID == "default" || s.Auth.LocalUserID == "default_user" || s.Auth.IssuerURL != "" || len(s.Auth.Audiences) != 0 {
+			return errors.New("Local requires explicit local identity and no OIDC settings")
+		}
+	} else if s.Auth.Mode == "" || s.Auth.Mode == "OIDC" {
+		if s.Auth.LocalUserID != "" || len(s.Auth.Audiences) == 0 { return errors.New("OIDC requires audiences and no local identity") }
+		endpoints = append(endpoints, s.Auth.IssuerURL)
+	} else { return errors.New("unknown authentication mode") }
+	for _, raw := range endpoints {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return errors.New("HTTPS endpoint without credentials, query or fragment required")
@@ -138,7 +148,7 @@ func learningSettings(l *v1.EvolveMemorySpecLearning) error {
 	if l.HistoryMode != "" && l.HistoryMode != "external" && l.HistoryMode != "managed" {
 		return errors.New("invalid learning history mode")
 	}
-	if l.Enabled && (len(l.AllowedProfiles) == 0 || l.HistoryMode == "managed") {
+	if l.Enabled && len(l.AllowedProfiles) == 0 {
 		return errors.New("learning requires external history and an explicit profile allowlist")
 	}
 	if len(l.AllowedProfiles) > 64 {
