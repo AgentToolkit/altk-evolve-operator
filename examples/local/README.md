@@ -70,3 +70,8 @@ certificates, configuration, and source checkouts live under the ignored
 `examples/local/.local/`; do not commit or attach that directory to issues.
 The runtime receives only its restricted database credentials, inference
 configuration, and public CA, not the PostgreSQL administrator password or CA key.
+
+Optional protection plugins filter derived memory writes and model egress when
+enabled. They do not anonymize the managed history archive or temporary learning
+input. Configure database access and history retention for the original content
+you submit; enabling a detector is not a promise that all stored data is redacted.
