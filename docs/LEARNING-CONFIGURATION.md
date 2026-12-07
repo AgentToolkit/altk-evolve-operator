@@ -6,6 +6,12 @@ runtime images that reject unknown configuration therefore keep their original
 configuration contract. Select an administrator-built learning-capable runtime
 image before adding this object, including when `enabled: false`.
 
+The learning service is currently proposed in
+[ALTK-Evolve PR #500](https://github.com/AgentToolkit/altk-evolve/pull/500).
+The replicated host also needs the shared catalog/scheduler changes in
+[PR #499](https://github.com/AgentToolkit/altk-evolve/pull/499). These are preview
+source dependencies, not a released runtime image or a populated release catalog.
+
 Example addition to an otherwise complete EvolveMemory resource:
 
 ```yaml
@@ -15,7 +21,7 @@ spec:
     applicationID: customer-agent
     historyMode: external
     allowedProfiles:
-      - personal-facts
+      - standard-guidelines
     inputTTLSeconds: 86400
     maxAttempts: 3
     leaseSeconds: 60
