@@ -25,6 +25,14 @@ for section, key, value in (("lifecycle", "dataDeletionPolicy", "Retain"), ("run
     case = deepcopy(sample)
     case[section][key] = value
     invalid.append(case)
+learning_schema = schema["properties"]["learning"]
+assert "default" not in learning_schema, "Existing resources must not opt in to new runtime settings"
+assert learning_schema["properties"]["enabled"]["default"] is False
+assert learning_schema["properties"]["leaseSeconds"]["maximum"] == 600
+for key, value in (("leaseSeconds", 601), ("leaseSeconds", 9), ("inputTTLSeconds", 59), ("maxAttempts", 11), ("maxInputBytes", 4194305), ("applicationID", " "), ("allowedProfiles", [""])):
+    case = deepcopy(sample)
+    case["learning"] = {key: value}
+    invalid.append(case)
 for index, case in enumerate(invalid):
     assert list(validator.iter_errors(case)), f"invalid contract case {index} admitted"
 print(f"Current sample passes; {len(invalid)} invalid cases rejected. CEL requires envtest.")

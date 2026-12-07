@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sort"
 	"strconv"
 )
 
@@ -30,11 +31,32 @@ func Meta(m *v1.EvolveMemory, suffix string) metav1.ObjectMeta {
 // DNS and probe-source peers are installation policy, never inferred as universal egress.
 func Objects(m *v1.EvolveMemory, r catalog.Release, revision string, dns, probes []netv1.NetworkPolicyPeer) []client.Object {
 	labels := map[string]string{UIDLabel: string(m.UID)}
-	config, _ := json.Marshal(map[string]any{
+	runtimeConfig := map[string]any{
 		"redaction": m.Spec.Redaction, "namespace": m.Spec.NamespaceID, "instance_id": m.Spec.TenantID, "issuer": m.Spec.Auth.IssuerURL, "audiences": m.Spec.Auth.Audiences,
 		"observation":     map[string]string{"revision": revision, "binding_id": m.Spec.Storage.BindingID, "image": r.Image},
 		"postgres_secret": "/run/secrets/postgres/connection.json", "embedding_model": "BAAI/bge-small-en-v1.5", "concurrency": m.Spec.Runtime.Concurrency,
-	})
+	}
+	if learning := m.Spec.Learning; learning != nil {
+		applicationID, historyMode := learning.ApplicationID, learning.HistoryMode
+		if applicationID == "" {
+			applicationID = "defaultapplication"
+		}
+		if historyMode == "" {
+			historyMode = "external"
+		}
+		runtimeConfig["application_id"] = applicationID
+		runtimeConfig["history_mode"] = historyMode
+		profiles := append([]string{}, learning.AllowedProfiles...)
+		sort.Strings(profiles)
+		runtimeConfig["learning"] = map[string]any{
+			"enabled": learning.Enabled, "allowed_profiles": profiles,
+			"input_ttl_seconds": ptr.Deref(learning.InputTTLSeconds, 86400),
+			"max_attempts":      ptr.Deref(learning.MaxAttempts, 3),
+			"lease_seconds":     ptr.Deref(learning.LeaseSeconds, 60),
+			"max_input_bytes":   ptr.Deref(learning.MaxInputBytes, 1048576),
+		}
+	}
+	config, _ := json.Marshal(runtimeConfig)
 	cm := &core.ConfigMap{ObjectMeta: Meta(m, "-config"), Data: map[string]string{"runtime.json": string(config)}}
 	sa := &core.ServiceAccount{ObjectMeta: Meta(m, "-runtime"), AutomountServiceAccountToken: ptr.To(false)}
 	service := &core.Service{ObjectMeta: Meta(m, "-api"), Spec: core.ServiceSpec{Type: core.ServiceTypeClusterIP, Selector: labels, Ports: []core.ServicePort{{Name: "https", Port: 443, TargetPort: intstr.FromInt32(8443)}}}}

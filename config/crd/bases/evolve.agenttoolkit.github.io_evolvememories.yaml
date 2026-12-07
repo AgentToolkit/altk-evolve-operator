@@ -89,6 +89,75 @@ spec:
                 - message: Field is immutable in v1alpha1; migration requires a separate
                     workflow.
                   rule: self == oldSelf
+              learning:
+                description: |-
+                  Learning requires a runtime image implementing the learning settings protocol.
+                  Absence preserves compatibility with runtimes that reject unknown settings.
+                properties:
+                  allowedProfiles:
+                    description: AllowedProfiles names profiles already provisioned
+                      in this runtime.
+                    items:
+                      maxLength: 256
+                      minLength: 1
+                      pattern: ^[^\s]+$
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
+                  applicationID:
+                    default: defaultapplication
+                    description: ApplicationID is a trusted fixed identity, never
+                      a submission selector.
+                    maxLength: 256
+                    minLength: 1
+                    pattern: ^[^\s]+$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: Application identity is immutable once configured.
+                      rule: self == oldSelf
+                  enabled:
+                    default: false
+                    type: boolean
+                  historyMode:
+                    default: external
+                    description: Managed is reserved for a disabled deployment; it
+                      does not enable an archive.
+                    enum:
+                    - external
+                    - managed
+                    type: string
+                  inputTTLSeconds:
+                    default: 86400
+                    format: int32
+                    maximum: 604800
+                    minimum: 60
+                    type: integer
+                  leaseSeconds:
+                    default: 60
+                    format: int32
+                    maximum: 600
+                    minimum: 10
+                    type: integer
+                  maxAttempts:
+                    default: 3
+                    format: int32
+                    maximum: 10
+                    minimum: 1
+                    type: integer
+                  maxInputBytes:
+                    default: 1048576
+                    format: int32
+                    maximum: 4194304
+                    minimum: 16384
+                    type: integer
+                type: object
+                x-kubernetes-validations:
+                - message: Enabled learning requires an explicit profile allowlist.
+                  rule: '!self.enabled || (has(self.allowedProfiles) && self.allowedProfiles.size()
+                    > 0)'
+                - message: Managed-history learning is not implemented.
+                  rule: '!self.enabled || self.historyMode == ''external'''
               lifecycle:
                 default:
                   dataDeletionPolicy: Delete
@@ -333,6 +402,10 @@ spec:
             - storage
             - tenantID
             type: object
+            x-kubernetes-validations:
+            - message: Once configured, learning settings must remain present; disable
+                learning with enabled=false.
+              rule: '!has(oldSelf.learning) || has(self.learning)'
           status:
             properties:
               appliedRevision:

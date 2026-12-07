@@ -12,9 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func Spec(s v1.EvolveMemorySpec) error {
+	if err := learningSettings(s.Learning); err != nil {
+		return err
+	}
 	if s.Runtime.MinReplicas < 2 || s.Runtime.MinReplicas > 32 || s.Runtime.MaxReplicas < s.Runtime.MinReplicas || s.Runtime.MaxReplicas > 100 || s.Runtime.Concurrency < 1 || s.Runtime.Concurrency > 32 {
 		return errors.New("invalid runtime scaling bounds")
 	}
@@ -115,6 +119,48 @@ func CABundle(secret *core.Secret) error {
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(secret.Data["ca.crt"]) {
 		return errors.New("outbound HTTPS CA bundle invalid")
+	}
+	return nil
+}
+
+// Keep these bounds aligned with the runtime's LearningSettings, including the
+// upper lease bound: a longer lease delays recovery after worker loss.
+func learningSettings(l *v1.EvolveMemorySpecLearning) error {
+	if l == nil {
+		return nil
+	}
+	nonblankID := func(s string) bool {
+		return len(s) > 0 && len(s) <= 256 && strings.IndexFunc(s, unicode.IsSpace) == -1
+	}
+	if l.ApplicationID != "" && !nonblankID(l.ApplicationID) {
+		return errors.New("invalid learning application identity")
+	}
+	if l.HistoryMode != "" && l.HistoryMode != "external" && l.HistoryMode != "managed" {
+		return errors.New("invalid learning history mode")
+	}
+	if l.Enabled && (len(l.AllowedProfiles) == 0 || l.HistoryMode == "managed") {
+		return errors.New("learning requires external history and an explicit profile allowlist")
+	}
+	if len(l.AllowedProfiles) > 64 {
+		return errors.New("too many learning profiles")
+	}
+	seen := map[string]bool{}
+	for _, profile := range l.AllowedProfiles {
+		if !nonblankID(profile) || seen[profile] {
+			return errors.New("learning profiles must be distinct nonblank identifiers")
+		}
+		seen[profile] = true
+	}
+	for _, bound := range []struct {
+		value    *int32
+		min, max int32
+	}{
+		{l.InputTTLSeconds, 60, 604800}, {l.MaxAttempts, 1, 10},
+		{l.LeaseSeconds, 10, 600}, {l.MaxInputBytes, 16384, 4194304},
+	} {
+		if bound.value != nil && (*bound.value < bound.min || *bound.value > bound.max) {
+			return errors.New("learning setting outside supported bounds")
+		}
 	}
 	return nil
 }

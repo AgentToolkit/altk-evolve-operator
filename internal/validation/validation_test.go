@@ -41,3 +41,40 @@ func TestControllerOnlyValidation(t *testing.T) {
 		t.Fatal("omitted resources rejected")
 	}
 }
+
+func TestLearningBoundsAndMode(t *testing.T) {
+	i := func(v int32) *int32 { return &v }
+	valid := &v1.EvolveMemorySpecLearning{Enabled: true, AllowedProfiles: []string{"facts"}}
+	if err := learningSettings(valid); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(*v1.EvolveMemorySpecLearning){
+		"no profiles":        func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = nil },
+		"blank profile":      func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = []string{" "} },
+		"duplicate profiles": func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = []string{"facts", "facts"} },
+		"too many profiles":  func(l *v1.EvolveMemorySpecLearning) { l.AllowedProfiles = make([]string, 65) },
+		"managed enabled":    func(l *v1.EvolveMemorySpecLearning) { l.HistoryMode = "managed" },
+		"unknown history":    func(l *v1.EvolveMemorySpecLearning) { l.HistoryMode = "other" },
+		"blank app":          func(l *v1.EvolveMemorySpecLearning) { l.ApplicationID = " " },
+		"short ttl":          func(l *v1.EvolveMemorySpecLearning) { l.InputTTLSeconds = i(59) },
+		"long ttl":           func(l *v1.EvolveMemorySpecLearning) { l.InputTTLSeconds = i(604801) },
+		"zero attempts":      func(l *v1.EvolveMemorySpecLearning) { l.MaxAttempts = i(0) },
+		"too many attempts":  func(l *v1.EvolveMemorySpecLearning) { l.MaxAttempts = i(11) },
+		"short lease":        func(l *v1.EvolveMemorySpecLearning) { l.LeaseSeconds = i(9) },
+		"long lease":         func(l *v1.EvolveMemorySpecLearning) { l.LeaseSeconds = i(601) },
+		"small input":        func(l *v1.EvolveMemorySpecLearning) { l.MaxInputBytes = i(16383) },
+		"large input":        func(l *v1.EvolveMemorySpecLearning) { l.MaxInputBytes = i(4194305) },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			l := valid.DeepCopy()
+			change(l)
+			if learningSettings(l) == nil {
+				t.Fatal("invalid learning setting accepted")
+			}
+		})
+	}
+	if err := learningSettings(&v1.EvolveMemorySpecLearning{HistoryMode: "managed"}); err != nil {
+		t.Fatal("disabled managed configuration rejected:", err)
+	}
+}

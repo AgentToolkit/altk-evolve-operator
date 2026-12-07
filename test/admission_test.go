@@ -112,6 +112,50 @@ func TestAdmission(t *testing.T) {
 			t.Fatal("empty audience admitted")
 		}
 	})
+	t.Run("learning-defaults-and-transitions", func(t *testing.T) {
+		m := original.DeepCopy()
+		m.Name = "learning"
+		m.ResourceVersion = ""
+		m.UID = ""
+		m.Spec.Learning = &v1.EvolveMemorySpecLearning{}
+		if err := c.Create(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		l := m.Spec.Learning
+		if l.Enabled || l.ApplicationID != "defaultapplication" || l.HistoryMode != "external" || l.InputTTLSeconds == nil || *l.InputTTLSeconds != 86400 || l.LeaseSeconds == nil || *l.LeaseSeconds != 60 || l.MaxAttempts == nil || *l.MaxAttempts != 3 || l.MaxInputBytes == nil || *l.MaxInputBytes != 1048576 {
+			t.Fatalf("learning defaults incorrect: %+v", l)
+		}
+		for name, change := range map[string]func(*v1.EvolveMemory){
+			"missing-allowlist": func(v *v1.EvolveMemory) { v.Spec.Learning.Enabled = true },
+			"managed-enabled": func(v *v1.EvolveMemory) {
+				v.Spec.Learning.Enabled = true
+				v.Spec.Learning.AllowedProfiles = []string{"facts"}
+				v.Spec.Learning.HistoryMode = "managed"
+			},
+			"identity-change":           func(v *v1.EvolveMemory) { v.Spec.Learning.ApplicationID = "otherapplication" },
+			"remove-settings":           func(v *v1.EvolveMemory) { v.Spec.Learning = nil },
+			"lease-above-runtime-bound": func(v *v1.EvolveMemory) { value := int32(601); v.Spec.Learning.LeaseSeconds = &value },
+			"duplicate-profile":         func(v *v1.EvolveMemory) { v.Spec.Learning.AllowedProfiles = []string{"facts", "facts"} },
+			"blank-profile":             func(v *v1.EvolveMemory) { v.Spec.Learning.AllowedProfiles = []string{" "} },
+		} {
+			t.Run(name, func(t *testing.T) {
+				bad := m.DeepCopy()
+				change(bad)
+				if err := c.Update(ctx, bad); err == nil {
+					t.Fatal("invalid learning transition admitted")
+				}
+			})
+		}
+		m.Spec.Learning.Enabled = true
+		m.Spec.Learning.AllowedProfiles = []string{"facts"}
+		if err := c.Update(ctx, m); err != nil {
+			t.Fatal("valid enable failed:", err)
+		}
+		m.Spec.Learning.Enabled = false
+		if err := c.Update(ctx, m); err != nil {
+			t.Fatal("disable failed:", err)
+		}
+	})
 	t.Run("status-subresource", func(t *testing.T) {
 		m := original.DeepCopy()
 		m.Status.AppliedRevision = "forged"

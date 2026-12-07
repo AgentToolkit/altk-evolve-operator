@@ -19,6 +19,10 @@ func Desired(spec v1.EvolveMemorySpec, release catalog.Release, secrets []core.S
 	}
 	sort.Slice(refs, func(i, j int) bool { return refs[i].Name < refs[j].Name })
 	// Set-valued lists must not cause rollouts when their order changes.
+	if spec.Learning != nil {
+		spec.Learning = spec.Learning.DeepCopy()
+		sort.Strings(spec.Learning.AllowedProfiles)
+	}
 	spec.Auth.Audiences = append([]string(nil), spec.Auth.Audiences...)
 	sort.Strings(spec.Auth.Audiences)
 	spec.Network.ClientNamespaceNames = append([]string(nil), spec.Network.ClientNamespaceNames...)

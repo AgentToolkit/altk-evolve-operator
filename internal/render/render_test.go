@@ -115,3 +115,46 @@ func TestOptionalOutboundTrustBundle(t *testing.T) {
 		}
 	}
 }
+
+func TestLearningConfigurationIsExplicitAndBounded(t *testing.T) {
+	m := &v1.EvolveMemory{}
+	configFor := func() map[string]any {
+		t.Helper()
+		for _, object := range Objects(m, catalog.Release{Image: "test"}, "revision", nil, nil) {
+			if cm, ok := object.(*core.ConfigMap); ok {
+				var config map[string]any
+				if err := json.Unmarshal([]byte(cm.Data["runtime.json"]), &config); err != nil {
+					t.Fatal(err)
+				}
+				return config
+			}
+		}
+		t.Fatal("missing runtime config")
+		return nil
+	}
+	legacy := configFor()
+	for _, key := range []string{"learning", "application_id", "history_mode"} {
+		if _, exists := legacy[key]; exists {
+			t.Fatalf("omitted feature added legacy-incompatible key %s", key)
+		}
+	}
+	m.Spec.Learning = &v1.EvolveMemorySpecLearning{}
+	config := configFor()
+	learning := config["learning"].(map[string]any)
+	if config["application_id"] != "defaultapplication" || config["history_mode"] != "external" || learning["enabled"] != false {
+		t.Fatalf("default opt-in configuration incorrect: %v", config)
+	}
+	if learning["input_ttl_seconds"] != float64(86400) || learning["lease_seconds"] != float64(60) || learning["max_attempts"] != float64(3) || learning["max_input_bytes"] != float64(1048576) {
+		t.Fatalf("runtime defaults diverged: %v", learning)
+	}
+	if profiles, ok := learning["allowed_profiles"].([]any); !ok || len(profiles) != 0 {
+		t.Fatal("empty allowlist must render [] rather than null")
+	}
+	ttl, attempts, lease, size := int32(600), int32(5), int32(120), int32(32768)
+	m.Spec.Learning = &v1.EvolveMemorySpecLearning{Enabled: true, ApplicationID: "customer-agent", HistoryMode: "external", AllowedProfiles: []string{"facts-v1"}, InputTTLSeconds: &ttl, MaxAttempts: &attempts, LeaseSeconds: &lease, MaxInputBytes: &size}
+	config = configFor()
+	learning = config["learning"].(map[string]any)
+	if config["application_id"] != "customer-agent" || learning["enabled"] != true || learning["input_ttl_seconds"] != float64(ttl) || learning["lease_seconds"] != float64(lease) || learning["max_attempts"] != float64(attempts) || learning["max_input_bytes"] != float64(size) || learning["allowed_profiles"].([]any)[0] != "facts-v1" {
+		t.Fatal("explicit settings lost during rendering")
+	}
+}

@@ -137,6 +137,62 @@ type EvolveMemorySpecRetention struct {
 	// +optional
 	SchedulerEnabled bool `json:"schedulerEnabled,omitempty"`
 }
+
+// EvolveMemorySpecLearning is an opt-in preview configuration. When absent, the
+// operator preserves the legacy runtime configuration without new settings.
+// ApplicationID and HistoryMode are deployment-wide runtime semantics even
+// though they are grouped here for backwards-compatible feature opt-in.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.allowedProfiles) && self.allowedProfiles.size() > 0)",message="Enabled learning requires an explicit profile allowlist."
+// +kubebuilder:validation:XValidation:rule="!self.enabled || self.historyMode == 'external'",message="Managed-history learning is not implemented."
+type EvolveMemorySpecLearning struct {
+	// +kubebuilder:default=false
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+	// ApplicationID is a trusted fixed identity, never a submission selector.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern="^[^\\s]+$"
+	// +kubebuilder:default="defaultapplication"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Application identity is immutable once configured."
+	// +optional
+	ApplicationID string `json:"applicationID,omitempty"`
+	// Managed is reserved for a disabled deployment; it does not enable an archive.
+	// +kubebuilder:validation:Enum="external";"managed"
+	// +kubebuilder:default="external"
+	// +optional
+	HistoryMode string `json:"historyMode,omitempty"`
+	// AllowedProfiles names profiles already provisioned in this runtime.
+	// +kubebuilder:validation:MaxItems=64
+	// +listType=set
+	// +optional
+	AllowedProfiles []LearningProfileID `json:"allowedProfiles,omitempty"`
+	// +kubebuilder:validation:Minimum=60
+	// +kubebuilder:validation:Maximum=604800
+	// +kubebuilder:default=86400
+	// +optional
+	InputTTLSeconds *int32 `json:"inputTTLSeconds,omitempty"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=10
+	// +kubebuilder:default=3
+	// +optional
+	MaxAttempts *int32 `json:"maxAttempts,omitempty"`
+	// +kubebuilder:validation:Minimum=10
+	// +kubebuilder:validation:Maximum=600
+	// +kubebuilder:default=60
+	// +optional
+	LeaseSeconds *int32 `json:"leaseSeconds,omitempty"`
+	// +kubebuilder:validation:Minimum=16384
+	// +kubebuilder:validation:Maximum=4194304
+	// +kubebuilder:default=1048576
+	// +optional
+	MaxInputBytes *int32 `json:"maxInputBytes,omitempty"`
+}
+
+// +kubebuilder:validation:MinLength=1
+// +kubebuilder:validation:MaxLength=256
+// +kubebuilder:validation:Pattern="^[^\\s]+$"
+type LearningProfileID = string
+
 type EvolveMemorySpecLifecycle struct {
 	// +kubebuilder:validation:Enum="Running";"Stopped"
 	// +kubebuilder:default="Running"
@@ -181,6 +237,8 @@ type EvolveMemorySpecResources struct {
 	// +optional
 	Limits EvolveMemorySpecResourcesLimits `json:"limits,omitempty"`
 }
+
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.learning) || has(self.learning)",message="Once configured, learning settings must remain present; disable learning with enabled=false."
 type EvolveMemorySpec struct {
 	// Redaction masks structured personal identifiers and credentials on writes and LLM egress.
 	// +kubebuilder:default=false
@@ -209,6 +267,10 @@ type EvolveMemorySpec struct {
 	// +kubebuilder:default={"schedulerEnabled":false}
 	// +optional
 	Retention EvolveMemorySpecRetention `json:"retention,omitempty"`
+	// Learning requires a runtime image implementing the learning settings protocol.
+	// Absence preserves compatibility with runtimes that reject unknown settings.
+	// +optional
+	Learning *EvolveMemorySpecLearning `json:"learning,omitempty"`
 	// +kubebuilder:default={"desiredState":"Running","dataDeletionPolicy":"Delete"}
 	// +optional
 	Lifecycle EvolveMemorySpecLifecycle `json:"lifecycle,omitempty"`

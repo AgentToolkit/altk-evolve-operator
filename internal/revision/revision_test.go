@@ -34,3 +34,25 @@ func TestSetOrdering(t *testing.T) {
 		t.Fatal("set order changes revision")
 	}
 }
+
+func TestLearningProfileSetRevisionAndDeepCopy(t *testing.T) {
+	spec := v1.EvolveMemorySpec{Learning: &v1.EvolveMemorySpecLearning{Enabled: true, AllowedProfiles: []string{"z", "a"}}}
+	first := Desired(spec, catalog.Release{}, nil)
+	if spec.Learning.AllowedProfiles[0] != "z" {
+		t.Fatal("revision hashing mutated caller")
+	}
+	clone := spec.DeepCopy()
+	clone.Learning.AllowedProfiles = []string{"a", "z"}
+	if Desired(*clone, catalog.Release{}, nil) != first {
+		t.Fatal("profile set ordering rolled the runtime")
+	}
+	clone.Learning.AllowedProfiles[0] = "different"
+	if spec.Learning.AllowedProfiles[0] != "z" || Desired(*clone, catalog.Release{}, nil) == first {
+		t.Fatal("profile change not isolated or missing revision")
+	}
+	clone = spec.DeepCopy()
+	clone.Learning.Enabled = false
+	if Desired(*clone, catalog.Release{}, nil) == first {
+		t.Fatal("disabling learning did not roll runtime")
+	}
+}
