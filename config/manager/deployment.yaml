@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: evolve-memory-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: evolve-memory-operator
+  template:
+    metadata:
+      labels:
+        app: evolve-memory-operator
+    spec:
+      serviceAccountName: evolve-memory-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: manager
+        # Build locally first; no published image is implied.
+        image: altk-evolve-operator:local
+        imagePullPolicy: Never
+        args: ['--namespace=$(WATCH_NAMESPACE)']
+        env:
+        - name: WATCH_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        ports:
+        - name: health
+          containerPort: 8082
+        readinessProbe:
+          httpGet: {path: /readyz, port: health}
+        livenessProbe:
+          httpGet: {path: /healthz, port: health}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: '1', memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]

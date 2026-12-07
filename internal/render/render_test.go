@@ -1,0 +1,117 @@
+package render
+
+import (
+	"encoding/json"
+	v1 "github.com/AgentToolkit/altk-evolve-operator/api/v1alpha1"
+	"github.com/AgentToolkit/altk-evolve-operator/internal/catalog"
+	apps "k8s.io/api/apps/v1"
+	autoscaling "k8s.io/api/autoscaling/v2"
+	core "k8s.io/api/core/v1"
+	netv1 "k8s.io/api/networking/v1"
+	policy "k8s.io/api/policy/v1"
+	"os"
+	"sigs.k8s.io/yaml"
+	"testing"
+)
+
+func TestSecurityAndRetention(t *testing.T) {
+	b, e := os.ReadFile("../../config/samples/evolvememory.yaml")
+	if e != nil {
+		t.Fatal(e)
+	}
+	m := &v1.EvolveMemory{}
+	if e = yaml.Unmarshal(b, m); e != nil {
+		t.Fatal(e)
+	}
+	m.UID = "owner"
+	objects := Objects(m, catalog.Release{Image: "test-only"}, "revision", nil, nil)
+	for _, o := range objects {
+		switch x := o.(type) {
+		case *apps.Deployment:
+			pod := x.Spec.Template.Spec
+			if *pod.AutomountServiceAccountToken || !*pod.SecurityContext.RunAsNonRoot || !*pod.Containers[0].SecurityContext.ReadOnlyRootFilesystem {
+				t.Fatal("unsafe pod")
+			}
+			if x.Spec.Replicas != nil {
+				t.Fatal("SSA renderer must not own HPA replicas")
+			}
+			if len(pod.TopologySpreadConstraints) != 1 || pod.TopologySpreadConstraints[0].WhenUnsatisfiable != core.ScheduleAnyway {
+				t.Fatal("capacity-aware spreading missing")
+			}
+			if x.Spec.Strategy.RollingUpdate.MaxUnavailable.IntVal != 0 || x.Spec.Strategy.RollingUpdate.MaxSurge.IntVal != 1 {
+				t.Fatal("unsafe rollout capacity")
+			}
+			if pod.SecurityContext.RunAsUser != nil || pod.SecurityContext.FSGroup != nil {
+				t.Fatal("fixed UID/group prevents assigned OpenShift identities")
+			}
+			for _, volume := range pod.Volumes {
+				if volume.PersistentVolumeClaim != nil {
+					t.Fatal("runtime still depends on local persistent storage")
+				}
+				if volume.Secret != nil && volume.Secret.SecretName == m.Spec.Storage.Postgres.ProvisioningSecretRef.Name {
+					t.Fatal("provisioner credentials leaked into pod")
+				}
+			}
+			if pod.Containers[0].StartupProbe.HTTPGet.Path != "/readyz" || pod.Containers[0].ReadinessProbe.HTTPGet.Scheme != core.URISchemeHTTPS {
+				t.Fatal("runtime probe contract mismatch")
+			}
+		case *autoscaling.HorizontalPodAutoscaler:
+			if *x.Spec.MinReplicas != 2 || x.Spec.MaxReplicas != 10 || x.Spec.ScaleTargetRef.Kind != "Deployment" {
+				t.Fatal("autoscaling bounds/target mismatch")
+			}
+		case *policy.PodDisruptionBudget:
+			if x.Spec.MaxUnavailable.IntVal != 1 {
+				t.Fatal("disruption budget mismatch")
+			}
+		case *netv1.NetworkPolicy:
+			for _, r := range x.Spec.Egress {
+				if len(r.To) == 0 {
+					t.Fatal("unrestricted egress")
+				}
+			}
+		case *core.ConfigMap:
+			if len(x.Data) != 1 {
+				t.Fatal("unexpected generated config")
+			}
+			var config map[string]any
+			if e := json.Unmarshal([]byte(x.Data["runtime.json"]), &config); e != nil {
+				t.Fatal(e)
+			}
+			if config["postgres_secret"] != "/run/secrets/postgres/connection.json" || config["namespace"] != m.Spec.NamespaceID || config["spec"] != nil {
+				t.Fatal("runtime config contract mismatch")
+			}
+		}
+	}
+}
+
+func TestOptionalOutboundTrustBundle(t *testing.T) {
+	m := &v1.EvolveMemory{}
+	m.Name, m.Namespace, m.UID = "memory", "test", "owner"
+	m.Spec.Auth.CABundleSecretRef = &v1.EvolveMemorySpecModelCredentialsSecretRef{Name: "issuer-ca"}
+	for _, object := range Objects(m, catalog.Release{Image: "test"}, "revision", nil, nil) {
+		deployment, ok := object.(*apps.Deployment)
+		if !ok {
+			continue
+		}
+		pod := deployment.Spec.Template.Spec
+		foundVolume, foundMount, foundEnv := false, false, false
+		for _, volume := range pod.Volumes {
+			if volume.Name == "https-ca" {
+				foundVolume = volume.Secret != nil && volume.Secret.SecretName == "issuer-ca"
+			}
+		}
+		for _, mount := range pod.Containers[0].VolumeMounts {
+			if mount.Name == "https-ca" {
+				foundMount = mount.ReadOnly && mount.MountPath == "/run/secrets/https-ca"
+			}
+		}
+		for _, env := range pod.Containers[0].Env {
+			if env.Name == "SSL_CERT_FILE" {
+				foundEnv = env.Value == "/run/secrets/https-ca/ca.crt"
+			}
+		}
+		if !foundVolume || !foundMount || !foundEnv {
+			t.Fatal("optional HTTPS trust bundle is not mounted and configured")
+		}
+	}
+}

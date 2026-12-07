@@ -1,0 +1,18 @@
+[project]
+name = "altk-evolve-operator-runtime"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["PyJWT[crypto]==2.10.1", "fastapi==0.135.2", "httpx==0.28.1", "fastmcp>=4.1.2,<5", "uvicorn==0.42.0"]
+
+[project.scripts]
+evolve-runtime = "evolve_runtime.__main__:main"
+
+[build-system]
+requires = ["setuptools==77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["evolve_runtime*"]
+
+[tool.pytest.ini_options]
+markers = ["unit: offline unit and component tests", "integration: tests requiring disposable services"]

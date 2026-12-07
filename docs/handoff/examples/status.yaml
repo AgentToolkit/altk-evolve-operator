@@ -1,0 +1,77 @@
+# Illustrative status-only response fragment; do not apply as desired state.
+apiVersion: evolve.agenttoolkit.github.io/v1alpha1
+kind: EvolveMemory
+metadata:
+  name: acme-memory
+  namespace: acme-memory
+  generation: 3
+status:
+  observedGeneration: 3
+  desiredRevision: rev-9f306ac9
+  appliedRevision: rev-9f306ac9
+  lastReconciledTime: '2026-11-10T18:00:00Z'
+  runtime:
+    version: 0.1.0
+    evolveVersion: 1.8.0
+    image: registry.example.com/altk-evolve-runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  storage:
+    bindingID: ba03a527-5d84-4e92-b05c-1f435dc7d379
+    initialized: true
+    pvcName: acme-memory-state
+  endpoint:
+    url: https://acme-memory-api.acme-memory.svc.cluster.local/api/evolve
+  conditions:
+  - type: Accepted
+    status: 'True'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Valid
+    message: Desired configuration is supported.
+  - type: DependenciesReady
+    status: 'True'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Available
+    message: Referenced dependencies are resolved.
+  - type: StorageReady
+    status: 'True'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Available
+    message: Binding and writer lock verified.
+  - type: RuntimeReady
+    status: 'True'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Available
+    message: Runtime acknowledged the desired revision.
+  - type: Ready
+    status: 'True'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Available
+    message: Memory service is ready.
+  - type: Progressing
+    status: 'False'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Complete
+    message: Desired revision is applied.
+  - type: Degraded
+    status: 'False'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Healthy
+    message: No known degradation.
+  - type: Stopped
+    status: 'False'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Running
+    message: Runtime is running.
+  - type: UpgradeBlocked
+    status: 'False'
+    observedGeneration: 3
+    lastTransitionTime: '2026-11-10T18:00:00Z'
+    reason: Compatible
+    message: Requested release is compatible.

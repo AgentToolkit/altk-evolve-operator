@@ -1,0 +1,56 @@
+# Illustrative, not deployable: replace endpoints/CIDRs and build a supported runtime.
+apiVersion: evolve.agenttoolkit.github.io/v1alpha1
+kind: EvolveMemory
+metadata:
+  name: acme-memory
+  namespace: acme-memory
+spec:
+  tenantID: tenant-acme
+  namespaceID: acme-memory
+  runtime:
+    version: 0.1.0
+    # image: ghcr.io/your-organization/evolve-runtime:your-tested-version
+    # Custom images must implement the standalone host protocol.
+    minReplicas: 2
+    maxReplicas: 10
+    concurrency: 4
+  storage:
+    bindingID: ba03a527-5d84-4e92-b05c-1f435dc7d379
+    postgres:
+      templateDatabase: evolve_template
+      provisioningSecretRef:
+        name: evolve-postgres
+
+  model:
+    provider: OpenAICompatible
+    name: approved-model
+    baseURL: https://models.example.com/v1
+    credentialsSecretRef:
+      name: evolve-model
+  embedding:
+    profile: bge-small-en-v1.5
+  auth:
+    issuerURL: https://identity.example.com
+    audiences:
+    - evolve-acme
+  service:
+    tlsSecretRef:
+      name: evolve-api-tls
+  network:
+    clientNamespaceNames:
+    - acme-apps
+    egressCIDRs:
+    - 192.0.2.0/24
+    - 198.51.100.0/24
+  retention:
+    schedulerEnabled: false
+  lifecycle:
+    desiredState: Running
+    dataDeletionPolicy: Delete
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: '2'
+      memory: 4Gi

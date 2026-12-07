@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Change this existing tenant namespace before local installation.
+namespace: evolve-test
+resources:
+- crd/bases/evolve.agenttoolkit.github.io_evolvememories.yaml
+- rbac/role.yaml
+- manager/deployment.yaml
