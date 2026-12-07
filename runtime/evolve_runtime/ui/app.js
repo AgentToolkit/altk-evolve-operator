@@ -247,13 +247,46 @@ function renderDetail(job) {
   ]) {
     if (value) evidence.append(el("p", "", `${label}: ${value}`));
   }
-  evidence.append(
-    el(
-      "p",
-      "",
-      "These are batch references, not verified supporting evidence. This service response does not expose claim-level evidence, source excerpts, or validity state.",
-    ),
-  );
+  if (job.evidence) {
+    evidence.append(el("h3", "", "Retained evidence reference"));
+    for (const [label, value] of [
+      ["Evidence source", job.evidence.source_id],
+      ["Evidence conversation", job.evidence.conversation_id],
+      ["Source revision", job.evidence.source_revision],
+      ["Content digest", job.evidence.content_digest],
+      ["Source reference", job.evidence.source_ref],
+    ]) {
+      if (value) evidence.append(el("p", "", `${label}: ${value}`));
+    }
+    for (const [label, ids] of [
+      ["Contributing events", job.evidence.event_ids],
+      ["Supporting context events", job.evidence.context_event_ids],
+    ]) {
+      const detail = el("details", "event-ids");
+      detail.append(el("summary", "", `${label} (${ids.length})`));
+      if (ids.length) {
+        const list = el("ul");
+        for (const id of ids) list.append(el("li", "identifier", id));
+        detail.append(list);
+      } else detail.append(el("p", "", "None recorded."));
+      evidence.append(detail);
+    }
+    evidence.append(
+      el(
+        "p",
+        "",
+        "Retained references identify the submitted evidence; they are not verified supporting evidence for each claim. Source excerpts and current validity are not exposed by this response. The source reference is displayed as text only.",
+      ),
+    );
+  } else {
+    evidence.append(
+      el(
+        "p",
+        "",
+        "These are batch references, not verified supporting evidence. This service response does not expose an evidence reference, source excerpts, or validity state.",
+      ),
+    );
+  }
   panel.append(evidence);
   $("detail").replaceChildren(panel);
 }

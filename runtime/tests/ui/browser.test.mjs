@@ -134,6 +134,16 @@ test("scoped management UI handles authentication, result access, capability gat
     );
     assert(requests.every((request) => request.auth === `Bearer ${token}`));
     job.result_status = "pending_evidence";
+    job.evidence = {
+      source_id: "source-1",
+      conversation_id: "conversation-1",
+      event_ids: ["new-event-1"],
+      context_event_ids: ["context-event-1"],
+      source_revision: "revision-2",
+      content_digest: "a".repeat(64),
+      source_ref: "javascript:alert(1)",
+      raw_payload: "DO NOT DISPLAY INPUT",
+    };
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByText(/Awaiting evidence validation/).waitFor();
     assert.equal(
@@ -141,6 +151,27 @@ test("scoped management UI handles authentication, result access, capability gat
         .getByRole("button", { name: "memory-1", exact: true })
         .isDisabled(),
       true,
+    );
+    await page
+      .getByText("Retained evidence reference", { exact: true })
+      .waitFor();
+    assert.match(
+      await page.locator("#detail").innerText(),
+      /Source revision: revision-2/,
+    );
+    assert.equal(
+      await page.locator("#detail a").count(),
+      0,
+      "opaque source references must not become links",
+    );
+    await page
+      .locator("summary")
+      .filter({ hasText: "Contributing events (1)" })
+      .click();
+    await page.getByText("new-event-1", { exact: true }).waitFor();
+    assert.doesNotMatch(
+      await page.locator("#detail").innerText(),
+      /DO NOT DISPLAY INPUT/,
     );
     if (process.env.UI_SCREENSHOT)
       await page.screenshot({

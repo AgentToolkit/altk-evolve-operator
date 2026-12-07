@@ -498,3 +498,22 @@ footer {
     padding: 18px;
   }
 }
+
+.event-ids {
+  margin: 12px 0;
+  font-size: 11px;
+}
+.event-ids summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+.event-ids summary:focus-visible {
+  outline: 3px solid #75b4f5;
+  outline-offset: 3px;
+}
+.event-ids ul {
+  max-height: 180px;
+  overflow-y: auto;
+  padding-left: 20px;
+  line-height: 1.8;
+}

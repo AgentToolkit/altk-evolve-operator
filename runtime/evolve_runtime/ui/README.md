@@ -22,10 +22,13 @@ experience is integrated.
 - `GET /api/evolve/memory/entities/{id}`: authorized memory content on explicit
   selection. URLs are constructed from encoded IDs, not arbitrary returned URLs.
 
-The evidence section identifies batch source references only. It explicitly states
-that these are not verified claim-level evidence and that this response does not
-supply source excerpts or validity. Do not infer validity from job success or add
-fake evidence while the evidence-resolution API is unavailable.
+The evidence section shows batch references and, when provided, the retained
+`job.evidence` reference: source/conversation IDs, source revision, content digest,
+opaque source reference, contributing event IDs and supporting-context IDs. Source
+references remain non-navigable text. Raw source payloads and arbitrary metadata
+are excluded. These references do not establish verified claim-level support;
+source excerpts and current validity still require a separate resolution API.
+Do not infer evidence validity from job success or fabricate missing fields.
 
 OIDC access tokens are entered into a password field, moved to page memory, and
 immediately cleared from the field. They are never stored in web storage, URLs,

@@ -56,3 +56,27 @@ test("HTTP error presentation never includes an arbitrary backend message", () =
     false,
   );
 });
+
+test("evidence preserves contributing/context identities but excludes raw payload and validity assertions", () => {
+  const evidence = jobView({
+    job_id: "job-1",
+    evidence: {
+      source_id: "source-1",
+      conversation_id: "conversation-1",
+      event_ids: ["event-1"],
+      context_event_ids: ["context-1"],
+      source_revision: "revision-2",
+      content_digest: "a".repeat(64),
+      source_ref: "javascript:alert(1)",
+      raw_payload: "private input",
+      verified: true,
+    },
+  }).evidence;
+  assert.deepEqual(evidence.event_ids, ["event-1"]);
+  assert.deepEqual(evidence.context_event_ids, ["context-1"]);
+  assert.equal(evidence.source_ref, "javascript:alert(1)");
+  assert.equal(evidence.content_digest, "a".repeat(64));
+  assert.equal("raw_payload" in evidence, false);
+  assert.equal("verified" in evidence, false);
+  assert.equal(jobView({ job_id: "job-1" }).evidence, null);
+});
