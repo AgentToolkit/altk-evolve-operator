@@ -5,6 +5,7 @@ from functools import partial
 
 import anyio
 
+from .diagnostics import failure
 from .pool import ClientPool
 
 
@@ -49,7 +50,8 @@ class LearningWorker:
                     )
                 except TimeoutError:
                     pass
-        except Exception:  # noqa: BLE001 - supervisor must fail admission closed on infrastructure failure
+        except Exception as exc:  # noqa: BLE001 - supervisor must fail admission closed on infrastructure failure
+            failure(type(self.service).__name__, exc)
             self.failed = True
             admission_pool.failed = True
             admission_pool.stop_admission()

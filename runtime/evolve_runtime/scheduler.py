@@ -6,6 +6,8 @@ import time
 
 import anyio
 
+from .diagnostics import failure
+
 
 class SchedulerService:
     def __init__(self, factory, namespace, *, poll_seconds=10):
@@ -48,7 +50,8 @@ class SchedulerService:
             try:
                 # Never share this client's entity connection between workers.
                 scheduler.run(stop=self.stop, poll_seconds=self.poll_seconds, max_workers=1, on_poll=self._polled)
-            except Exception:
+            except Exception as exc:
+                failure("scheduler", exc)
                 self.failed.set()
             finally:
                 if not self.stop.is_set():
@@ -67,6 +70,7 @@ class SchedulerService:
     async def monitor(self, pool, stopped):
         while not stopped.is_set():
             if not self.healthy():
+                failure("scheduler_poll_deadline")
                 self.failed.set()
                 self.stop.set()
                 pool.failed = True

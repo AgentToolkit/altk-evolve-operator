@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 import anyio
 from fastapi import HTTPException
 
+from .diagnostics import failure
+
 
 class ClientPool:
     def __init__(self, factory, namespace, *, size=4):
@@ -65,9 +67,11 @@ class ClientPool:
         try:
             try:
                 healthy = await anyio.to_thread.run_sync(client.ready)
-            except Exception:
+            except Exception as exc:
+                failure("client_ready", exc)
                 healthy = False
             if not healthy:
+                failure("client_pool")
                 self.failed = True
                 self.stop_admission()
                 raise HTTPException(503, "Runtime database unavailable")
