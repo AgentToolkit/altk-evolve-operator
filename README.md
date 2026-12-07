@@ -29,3 +29,5 @@ make envtest
 `make envtest` starts isolated API-server/etcd processes. Ordinary Go tests skip that gate unless `KUBEBUILDER_ASSETS` is set. The current schema checker is `hack/check_schema.py`; run it with `uv run python` in an environment containing PyYAML and jsonschema. Runtime tests likewise use `uv run python -m unittest discover -s runtime/tests -v` with the runtime package and current upstream Evolve checkout installed. See [runtime development](runtime/README.md) for dependency and integration-test requirements.
 
 `config/` is a namespace-scoped Kustomize installation preview using a locally built operator image. Render it with `kubectl kustomize config`. This public repository is an unreleased implementation preview; container images have not been published. See [local builds](docs/BUILDING-LOCAL.md) for the pinned upstream dependency and image recipes.
+
+For a local machine with managed history and no identity provider or tracing service, see [Docker Compose setup](examples/local/README.md). For the hosted MCP/REST/UI operations and independent auth/history modes, see [runtime capabilities](runtime/CAPABILITIES.md).
