@@ -4,15 +4,12 @@ Database ownership/provisioning and destructive maintenance belong to the
 operator. This host does not create databases or accept provisioning credentials.
 """
 
-from contextlib import asynccontextmanager
 import asyncio
+from contextlib import asynccontextmanager
 
 from .auth import OIDCVerifier, Principal
 from .client import build_postgres_client
 from .host import build_app
-from .pool import ClientPool
-from .mcp import build_mcp
-from .scheduler import SchedulerService
 from .learning import (
     LearningGateway,
     LearningSettings,
@@ -20,6 +17,9 @@ from .learning import (
     request_identity,
 )
 from .learning_worker import LearningWorker
+from .mcp import build_mcp
+from .pool import ClientPool
+from .scheduler import SchedulerService
 
 
 def create_application(
@@ -38,6 +38,10 @@ def create_application(
     history_mode="external",
     learning_settings=None,
     learning_service=None,
+    evidence_service=None,
+    history_service=None,
+    source_registry=None,
+    source_configs=None,
 ):
     if not namespace or not namespace.strip():
         raise ValueError("namespace is required")
@@ -54,12 +58,10 @@ def create_application(
     if history_mode not in {"managed", "external"}:
         raise ValueError("Unknown history mode")
     learning_settings = learning_settings or LearningSettings()
-    if learning_settings.enabled and (
-        history_mode != "external" or not learning_settings.allowed_profiles
-    ):
-        raise ValueError(
-            "Learning requires external mode and explicit allowed profiles"
-        )
+    if source_configs and (not learning_settings.enabled or history_mode != "external"):
+        raise ValueError("Source ingestion requires enabled external learning")
+    if learning_settings.enabled and not learning_settings.allowed_profiles:
+        raise ValueError("Learning requires explicit allowed profiles")
     local_principal = None
     if auth_mode == "Local":
         if (
@@ -71,7 +73,7 @@ def create_application(
         if verifier is not None:
             raise ValueError("Local mode cannot use an OIDC verifier")
         local_principal = Principal(
-            local_user_id, frozenset({"evolve:read", "evolve:write"})
+            local_user_id, frozenset({"evolve:read", "evolve:write", "evolve:admin"})
         )
     elif auth_mode == "OIDC":
         verifier = verifier or OIDCVerifier(issuer, audiences, instance_id)
@@ -88,10 +90,15 @@ def create_application(
     )
 
     worker = None
+    evidence_worker = None
+    attribution = None
+    source_workers = []
+    source_services = []
+    sources = []
     if learning_settings.enabled:
         if learning_service is None:
-            from altk_evolve.learning import LearningService, PostgresLearningStore
             import psycopg
+            from altk_evolve.learning import LearningService, PostgresLearningStore
 
             def connect():
                 settings = config.settings
@@ -104,19 +111,103 @@ def create_application(
                     autocommit=True,
                 )
 
+            from .attribution import AttributionStore
+
+            attribution = AttributionStore(connect)
             learning_service = LearningService(
                 PostgresLearningStore(connect),
                 allowed_profiles=learning_settings.allowed_profiles,
+                profile_authorizer=lambda scope, profile_id: profile_id.startswith(
+                    "personal-" + scope.key + "-"
+                ),
                 input_ttl_seconds=learning_settings.input_ttl_seconds,
                 max_attempts=learning_settings.max_attempts,
                 lease_seconds=learning_settings.lease_seconds,
                 max_input_bytes=learning_settings.max_input_bytes,
             )
+            from altk_evolve.config.llm import llm_settings
+            from altk_evolve.learning.evidence import SourceRegistry
+            from altk_evolve.learning.verification import (
+                EvidenceService,
+                ModelSupportJudge,
+            )
+
+            source_registry = source_registry or SourceRegistry()
+            evidence_service = evidence_service or EvidenceService(
+                learning_service.store,
+                source_registry,
+                ModelSupportJudge(
+                    llm_settings.guidelines_model,
+                    custom_llm_provider=llm_settings.custom_llm_provider,
+                ),
+            )
+            if history_mode == "managed":
+                from altk_evolve.learning.history import ManagedHistoryService
+
+                history_service = history_service or ManagedHistoryService(
+                    learning_service.store, learning_service, evidence_service
+                )
+        if source_configs:
+            if history_mode != "external" or source_registry is None:
+                raise ValueError(
+                    "External sources require external history and evidence service"
+                )
+            from altk_evolve.learning.sources import (
+                LangfuseSource,
+                LangfuseSourceConfig,
+                PostgresSourceStore,
+            )
+
+            from .sources import IngestionService
+
+            source_store = PostgresSourceStore(connect)
+            for raw in source_configs:
+                source_config = LangfuseSourceConfig.model_validate(raw)
+                for binding in source_config.bindings:
+                    if (
+                        binding.tenant_id,
+                        binding.namespace_id,
+                        binding.application_id,
+                    ) != (instance_id, namespace, application_id):
+                        raise ValueError(
+                            "Source identity binding differs from runtime scope"
+                        )
+                    if (
+                        local_principal is not None
+                        and binding.subject_id != local_principal.subject
+                    ):
+                        raise ValueError(
+                            "Source identity binding differs from fixed Local identity"
+                        )
+                source = LangfuseSource(source_config)
+                source_registry.register(source_config.source_id, source)
+                service = IngestionService(
+                    source, source_store, learning_service, evidence_service
+                )
+                sources.append(source)
+                source_services.append(service)
+                source_workers.append(
+                    LearningWorker(
+                        service,
+                        lambda: build_postgres_client(config),
+                        namespace,
+                        poll_seconds=source_config.poll_seconds,
+                    )
+                )
+        if history_mode == "managed" and history_service is None:
+            raise ValueError("Managed learning requires a managed history service")
         worker = LearningWorker(
             learning_service,
             lambda: build_postgres_client(config),
             namespace,
             poll_seconds=learning_settings.poll_seconds,
+        )
+    if evidence_service is not None:
+        evidence_worker = LearningWorker(
+            evidence_service,
+            lambda: build_postgres_client(config),
+            namespace,
+            poll_seconds=10,
         )
     learning = LearningGateway(
         service=learning_service,
@@ -127,7 +218,13 @@ def create_application(
         history_mode=history_mode,
         auth_mode=auth_mode,
         settings=learning_settings,
+        history=history_service,
+        evidence=evidence_service,
     )
+    from .management import ManagementGateway, install_management_routes
+
+    management = ManagementGateway(learning, attribution, source_services)
+    learning.management = management
     mcp_app, authenticated_mcp = build_mcp(
         namespace=namespace,
         verifier=verifier,
@@ -143,9 +240,19 @@ def create_application(
         scheduler_monitor = None
         try:
             await pool.start()
+            await scheduler.initialize()
+            # Constructors reset process-global hooks. No scheduler, model call,
+            # connector or HTTP handler may run until every client exists.
+            for background in [worker, evidence_worker, *source_workers]:
+                if background is not None:
+                    await background.initialize()
             await scheduler.start()
             if worker is not None:
                 await worker.start(pool)
+            if evidence_worker is not None:
+                await evidence_worker.start(pool)
+            for source_worker in source_workers:
+                await source_worker.start(pool)
             monitor = asyncio.create_task(pool.monitor(stopped))
             scheduler_monitor = asyncio.create_task(scheduler.monitor(pool, stopped))
             async with mcp_app.lifespan(mcp_app):
@@ -159,6 +266,12 @@ def create_application(
                 if scheduler_monitor is not None:
                     await scheduler_monitor
                 try:
+                    for source_worker in source_workers:
+                        await source_worker.close()
+                    for source in sources:
+                        source.close()
+                    if evidence_worker is not None:
+                        await evidence_worker.close()
                     if worker is not None:
                         await worker.close()
                 finally:
@@ -175,6 +288,7 @@ def create_application(
         verifier=verifier,
         gate=pool,
         lifespan=lifespan,
+        application_id=application_id,
         client_pool=pool,
         local_principal=local_principal,
     )
@@ -183,13 +297,16 @@ def create_application(
         verifier=verifier, local_principal=local_principal, gate=pool
     )
     install_learning_routes(app, gateway=learning, authenticate=authenticate)
+    install_management_routes(app, management, authenticate)
     from pathlib import Path
+
     from fastapi.staticfiles import StaticFiles
 
     ui = Path(__file__).parent / "ui"
     if ui.is_dir():
         app.mount("/ui", StaticFiles(directory=ui, html=True), name="ui")
     app.state.learning_worker = worker
+    app.state.evidence_worker = evidence_worker
     app.state.learning = learning
     if observation is not None:
         from .observation import install_observation

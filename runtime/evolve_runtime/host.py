@@ -12,8 +12,29 @@ class PersonalMemoryClient:
     inventory scan as retrieval or running access-stamping read hooks.
     """
 
-    def __init__(self, client):
+    def __init__(self, client, application_id=None):
         self.client = client
+        self.application_id = application_id
+
+    def search_entities(self, namespace_id, query=None, filters=None, limit=100):
+        filters = dict(filters or {})
+        if self.application_id is not None:
+            filters["metadata.agent_id"] = self.application_id
+        return self.client.search_entities(
+            namespace_id, query=query, filters=filters, limit=limit
+        )
+
+    def update_entities(self, namespace_id, entities, **arguments):
+        # Only this trusted direct-user transport stamps manual origin. Queued
+        # processors use the raw client and retain receipt-bound evidence states.
+        protected = [entity.model_copy(update={"metadata": {**entity.metadata, "runtime_origin": "user_asserted"}}) for entity in entities]
+        return self.client.update_entities(namespace_id, protected, **arguments)
+
+    def delete_entity_by_id(self, namespace_id, entity_id):
+        records = self.client.backend.scan_entities(namespace_id, filters={"id": entity_id}, limit=1)
+        if records and records[0].metadata.get("legal_hold"):
+            raise HTTPException(409, "Memory is under legal hold")
+        return self.client.delete_entity_by_id(namespace_id, entity_id)
 
     def __getattr__(self, name):
         return getattr(self.client, name)
@@ -50,6 +71,7 @@ def build_app(
     scope_type=None,
     client_pool=None,
     local_principal=None,
+    application_id=None,
 ):
     if router_builder is None:
         from altk_evolve.frontend.api.memory import build_memory_router, MemoryScope
@@ -57,8 +79,17 @@ def build_app(
         router_builder, scope_type = build_memory_router, MemoryScope
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
-    def authenticated_scope(request: Request):
+    async def authenticated_scope(request: Request):
         path = request.url.path
+        if path == "/api/evolve/memory/facts" and request.method == "POST":
+            try:
+                body = await request.json()
+                if set(body.get("metadata", {})) - {"title", "category"}:
+                    raise HTTPException(
+                        422, "Only title and category metadata are accepted"
+                    )
+            except (ValueError, TypeError, AttributeError):
+                raise HTTPException(422, "Invalid request") from None
         # Mutating management payloads include nested policy/rule selectors in
         # upstream. Keep them closed until each selector has an authorization
         # adapter; namespace binding alone is not agent authorization.
@@ -98,17 +129,21 @@ def build_app(
         return scope_type(
             namespace_id=namespace,
             user_id=principal.subject,
-            agent_id=None,
+            agent_id=application_id,
             can_manage="evolve:admin" in principal.permissions,
         )
 
     async def scoped_client(request: Request, scope=Depends(authenticated_scope)):
         personal = request.url.path.startswith("/api/evolve/memory/")
         if client_pool is None:
-            yield PersonalMemoryClient(client) if personal else client
+            yield PersonalMemoryClient(client, application_id) if personal else client
         else:
             async with client_pool.borrow() as borrowed:
-                yield PersonalMemoryClient(borrowed) if personal else borrowed
+                yield (
+                    PersonalMemoryClient(borrowed, application_id)
+                    if personal
+                    else borrowed
+                )
 
     app.include_router(
         router_builder(

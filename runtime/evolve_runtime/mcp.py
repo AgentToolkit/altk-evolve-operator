@@ -3,11 +3,11 @@
 from functools import partial
 
 import anyio
+from fastapi import HTTPException
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import Middleware
-from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
 from .auth import AuthenticationError
@@ -61,6 +61,7 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
     write_tools = {
         "store_user_facts",
         "learn_from_trajectory",
+        "save_trajectory",
         "cancel_job",
         "retry_job",
     }
@@ -72,8 +73,16 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
             return [
                 tool
                 for tool in available
-                if tool.name not in write_tools
-                or "evolve:write" in principal.permissions
+                if (
+                    tool.name not in write_tools
+                    or "evolve:write" in principal.permissions
+                )
+                and (
+                    learning is None
+                    or not hasattr(learning, "management")
+                    or tool.name not in learning.management.operations
+                    or tool.name in learning.management.available(principal)
+                )
             ]
 
     server.add_middleware(AuthorizedDiscovery())
@@ -89,7 +98,14 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
             from altk_evolve.frontend.mcp import mcp_server
             from altk_evolve.frontend.services.context import injected_client
 
-            token = injected_client.set(client)
+            from .host import PersonalMemoryClient
+
+            scoped = (
+                PersonalMemoryClient(client, learning.application_id)
+                if learning
+                else client
+            )
+            token = injected_client.set(scoped)
             try:
                 handler = getattr(mcp_server, name)
                 return handler(
@@ -112,10 +128,16 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
         """Extract and save personal facts for the authenticated user."""
         if not message.strip() or len(message) > 100_000:
             raise ToolError("message must contain 1 to 100000 characters")
+        import json
+
+        metadata = (
+            json.dumps({"agent_id": learning.application_id}) if learning else None
+        )
         return await invoke(
             "store_user_facts",
             "evolve:write",
             message=message,
+            metadata=metadata,
             enable_conflict_resolution=enable_conflict_resolution,
         )
 
@@ -148,10 +170,48 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
                 except HTTPException as exc:
                     raise ToolError(exc.detail) from None
 
-            @server.tool()
-            async def learn_from_trajectory(submission: LearningSubmission) -> dict:
-                """Accept a durable external-history learning job; retain bounded temporary input, not a permanent archive."""
-                return await learning_call("submit", submission=submission)
+            if learning.history_mode == "managed":
+
+                @server.tool()
+                async def save_trajectory(
+                    conversation_id: str,
+                    request_id: str,
+                    messages: list[dict],
+                    event_ids: list[str] | None = None,
+                    context_messages: list[dict] | None = None,
+                    context_event_ids: list[str] | None = None,
+                    batch_id: str | None = None,
+                    processing_profile: str | None = None,
+                    profile_revision: int | None = None,
+                    outcome: dict | None = None,
+                    tools: list[dict] | None = None,
+                ) -> dict:
+                    """Store conversation history in Evolve and accept durable learning. Reuse request_id for retries; event IDs and outcome are optional. Evolve derives evidence identity and never infers success."""
+                    arguments = dict(
+                        conversation_id=conversation_id,
+                        request_id=request_id,
+                        messages=messages,
+                        event_ids=event_ids,
+                        context_messages=context_messages or [],
+                        context_event_ids=context_event_ids,
+                        batch_id=batch_id,
+                        processing_profile=processing_profile,
+                        profile_revision=profile_revision,
+                        outcome=outcome,
+                        tools=tools,
+                    )
+                    try:
+                        return await learning.save(
+                            get_http_request().state.evolve_principal, arguments
+                        )
+                    except HTTPException as exc:
+                        raise ToolError(exc.detail) from None
+            else:
+
+                @server.tool()
+                async def learn_from_trajectory(submission: LearningSubmission) -> dict:
+                    """Accept external-history learning with bounded temporary input; no permanent archive."""
+                    return await learning_call("submit", submission=submission)
 
             @server.tool()
             async def read_job(job_id: str) -> dict:
@@ -189,6 +249,11 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
                 return await learning_call(
                     "retry", job_id=job_id, expected_revision=expected_revision
                 )
+
+    if learning is not None and hasattr(learning, "management"):
+        from .management import install_management_tools
+
+        install_management_tools(server, learning.management)
 
     http_app = server.http_app(path="/", stateless_http=True, json_response=True)
     return http_app, AuthenticatedMCP(http_app, verifier, pool, local_principal)

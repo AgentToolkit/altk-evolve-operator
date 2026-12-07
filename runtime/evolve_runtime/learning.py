@@ -40,8 +40,11 @@ class LearningGateway:
         history_mode,
         auth_mode,
         settings,
+        history=None,
+        evidence=None,
     ):
         self.service, self.pool = service, pool
+        self.history, self.evidence = history, evidence
         self.tenant, self.namespace, self.application_id = (
             tenant,
             namespace,
@@ -59,7 +62,7 @@ class LearningGateway:
     def supported(self):
         return (
             self.settings.enabled
-            and self.history_mode == "external"
+            and (self.history_mode == "external" or self.history is not None)
             and self.service is not None
         )
 
@@ -70,18 +73,31 @@ class LearningGateway:
         if self.supported:
             operations += ["read_job", "list_jobs"]
             if "evolve:write" in principal.permissions:
-                operations += ["learn_from_trajectory", "cancel_job", "retry_job"]
+                operations += [
+                    "save_trajectory"
+                    if self.history_mode == "managed"
+                    else "learn_from_trajectory",
+                    "cancel_job",
+                    "retry_job",
+                ]
+        if hasattr(self, "management"):
+            operations += self.management.available(principal)
         return {
             "history_mode": self.history_mode,
             "auth_mode": self.auth_mode,
             "operations": operations,
-            "processing": {"durable_jobs": self.supported, "managed_history": False},
+            "processing": {
+                "durable_jobs": self.supported,
+                "managed_history": self.history_mode == "managed"
+                and self.history is not None,
+            },
             "input_retention": {
                 "max_age_seconds": self.settings.input_ttl_seconds,
                 "storage": "postgresql",
                 "purges_payload": self.supported,
                 "encryption": "database_operator_responsibility",
             },
+            "configured_profiles": self.settings.allowed_profiles,
             "openapi_url": "/api/evolve/openapi.json",
         }
 
@@ -117,10 +133,27 @@ class LearningGateway:
                     arguments["submission"]
                 )
             async with self.pool.borrow() as client:
+                target = self.service
+                method = operation
                 if operation == "submit":
                     arguments["client"] = client
+                    if hasattr(self, "management"):
+                        submission = arguments["submission"]
+                        submission = submission.model_copy(deep=True)
+                        submission.processing_profile = (
+                            submission.processing_profile.model_copy(
+                                update={
+                                    "id": self.management.profile_key(
+                                        scope, submission.processing_profile.id
+                                    )
+                                }
+                            )
+                        )
+                        arguments["submission"] = submission
+                    if self.history_mode == "managed":
+                        target, method = self.history, "save"
                 result = await anyio.to_thread.run_sync(
-                    partial(getattr(self.service, operation), scope, **arguments),
+                    partial(getattr(target, method), scope, **arguments),
                     abandon_on_cancel=False,
                 )
         except LearningNotFound:
@@ -136,6 +169,19 @@ class LearningGateway:
         if operation == "list":
             return [self.project(item) for item in result]
         return self.project(result)
+
+    async def save(self, principal, request):
+        if self.history_mode != "managed" or self.history is None:
+            raise HTTPException(404, "Managed history unavailable")
+        from .history import ManagedSave
+
+        try:
+            submission = ManagedSave.model_validate(request).submission(
+                self.settings.allowed_profiles[0]
+            )
+        except (ValueError, IndexError):
+            raise HTTPException(422, "Invalid managed history request") from None
+        return await self.invoke(principal, "submit", submission=submission)
 
     @staticmethod
     def project(result):
@@ -161,6 +207,7 @@ class LearningGateway:
             "completed_processors",
             "result_refs",
             "result_status",
+            "result_states",
             "evidence",
             "error_code",
             "finished_at",
@@ -223,9 +270,19 @@ def install_learning_routes(app, *, gateway, authenticate):
     if gateway.supported:
         from altk_evolve.learning import LearningSubmission
 
-        @router.post("/learning-jobs", status_code=202)
-        async def submit(body: LearningSubmission, principal=principal_dependency):
-            return await gateway.invoke(principal, "submit", submission=body)
+        if gateway.history_mode == "managed":
+            from .history import ManagedSave
+
+            @router.post("/history/trajectories", status_code=202)
+            async def save_trajectory(
+                body: ManagedSave, principal=principal_dependency
+            ):
+                return await gateway.save(principal, body)
+        else:
+
+            @router.post("/learning-jobs", status_code=202)
+            async def submit(body: LearningSubmission, principal=principal_dependency):
+                return await gateway.invoke(principal, "submit", submission=body)
 
         @router.get("/learning-jobs")
         async def list_jobs(
@@ -282,6 +339,12 @@ def install_learning_routes(app, *, gateway, authenticate):
                 and "evolve:admin" not in principal.permissions
             ):
                 del schema["paths"][path]
+                continue
+            if path.startswith("/api/evolve/actions/"):
+                operation = getattr(gateway, "management", None)
+                name = path.rsplit("/", 1)[-1]
+                if operation is not None and name not in operation.available(principal):
+                    del schema["paths"][path]
                 continue
             if "evolve:write" not in principal.permissions:
                 for method in list(methods):

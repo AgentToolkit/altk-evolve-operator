@@ -1,3 +1,5 @@
+For the current hosted modes, management UI, scoped operations and connector settings, see [CAPABILITIES.md](CAPABILITIES.md).
+
 # Standalone runtime development
 
 This host mounts Evolve's personal-memory MCP tools and REST router against an

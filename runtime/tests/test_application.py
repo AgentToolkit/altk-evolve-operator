@@ -9,6 +9,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 import test_auth
+import pytest
+
+pytestmark = pytest.mark.integration
 
 
 @unittest.skipUnless(os.environ.get("EVOLVE_TEST_SCHEDULE_POSTGRES_DSN"), "requires disposable pgvector")
@@ -44,8 +47,8 @@ class ApplicationTests(unittest.TestCase):
                 seed.update_entities(
                     namespace,
                     [
-                        Entity(type="fact", content="Alice private", metadata={"owner_id": "alice"}),
-                        Entity(type="fact", content="Bob private", metadata={"owner_id": "bob"}),
+                        Entity(type="fact", content="Alice private", metadata={"owner_id": "alice", "agent_id": "defaultapplication"}),
+                        Entity(type="fact", content="Bob private", metadata={"owner_id": "bob", "agent_id": "defaultapplication"}),
                     ],
                     enable_conflict_resolution=False,
                 )

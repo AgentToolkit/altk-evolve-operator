@@ -165,7 +165,7 @@ def test_real_processing_job_through_mcp_and_rest(monkeypatch):
                     Entity(
                         type="fact",
                         content="ordinary served fact",
-                        metadata={"user_id": "alice"},
+                        metadata={"user_id": "alice", "agent_id": "test-app"},
                     )
                 ],
                 enable_conflict_resolution=False,

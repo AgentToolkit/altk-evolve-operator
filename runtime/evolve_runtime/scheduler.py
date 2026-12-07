@@ -33,12 +33,15 @@ class SchedulerService:
         self.last_poll = time.monotonic()
         self.polled.set()
 
+    async def initialize(self):
+        if self.client is None:
+            self.client = await anyio.to_thread.run_sync(self.factory)
+            await anyio.to_thread.run_sync(self.client.ensure_namespace, self.namespace)
+
     async def start(self):
         from altk_evolve.retention.scheduler import RetentionScheduler
 
-        # All client construction completes before the HTTP lifespan admits work.
-        self.client = await anyio.to_thread.run_sync(self.factory)
-        await anyio.to_thread.run_sync(self.client.ensure_namespace, self.namespace)
+        await self.initialize()
         scheduler = await anyio.to_thread.run_sync(RetentionScheduler, self.client)
 
         def serve():

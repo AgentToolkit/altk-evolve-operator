@@ -15,9 +15,21 @@ class LearningWorker:
         self.stopped = asyncio.Event()
         self.task = None
         self.failed = False
+        self.initialized = False
+
+    async def initialize(self):
+        if not self.initialized:
+            await self.pool.start()
+            initializer = getattr(self.service, "initialize", None)
+            if initializer is not None:
+                async with self.pool.borrow() as client:
+                    await anyio.to_thread.run_sync(
+                        partial(initializer, client=client), abandon_on_cancel=False
+                    )
+            self.initialized = True
 
     async def start(self, admission_pool):
-        await self.pool.start()
+        await self.initialize()
         self.task = asyncio.create_task(self.run(admission_pool))
 
     async def run(self, admission_pool):

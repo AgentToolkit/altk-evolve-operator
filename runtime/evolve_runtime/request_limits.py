@@ -9,7 +9,7 @@ class LearningBodyLimit:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not scope["path"].startswith(
-            "/api/evolve/learning-jobs"
+            ("/api/evolve/learning-jobs", "/api/evolve/actions/", "/api/evolve/history", "/mcp")
         ):
             return await self.app(scope, receive, send)
         chunks = []
