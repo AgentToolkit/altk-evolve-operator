@@ -427,12 +427,6 @@ $("connect-form").addEventListener("submit", async (event) => {
     capabilities(result);
     const openapi = await api("/openapi.json", controller);
     if (controller !== state.controller) return;
-    installWorkspace({
-      container: $("management-workspace"),
-      api,
-      capabilities: result,
-      openapi,
-    });
     $("connection-badge").className = "badge connected";
     $("connection-badge").textContent = "Connected";
     $("disconnect-button").hidden = false;
@@ -454,6 +448,15 @@ $("connect-form").addEventListener("submit", async (event) => {
         "Connected. This deployment does not advertise learning-job inspection.",
       );
     }
+    if (controller !== state.controller) return;
+    // Workspace mounting starts its initial memory read. Finish the job read
+    // first so a deployment with one exclusive client can load both panels.
+    installWorkspace({
+      container: $("management-workspace"),
+      api,
+      capabilities: result,
+      openapi,
+    });
   } catch (error) {
     if (error.name !== "AbortError" && controller === state.controller) {
       disconnect();

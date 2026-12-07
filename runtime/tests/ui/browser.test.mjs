@@ -17,6 +17,8 @@ test("scoped management UI handles authentication, result access, capability gat
   let mode = "OIDC";
   let enabled = true;
   let deny = false;
+  let activeInitialReads = 0;
+  let overlappingInitialReads = 0;
   const job = {
     job_id: "job-1",
     status: "succeeded",
@@ -54,6 +56,12 @@ test("scoped management UI handles authentication, result access, capability gat
         res.statusCode = 403;
         res.end(JSON.stringify({ detail: "DO NOT DISPLAY PROVIDER DETAIL" }));
         return;
+      }
+      if (["/api/evolve/learning-jobs", "/api/evolve/actions/list_memories"].includes(url.pathname)) {
+        if (activeInitialReads) overlappingInitialReads++;
+        activeInitialReads++;
+        res.once("finish", () => activeInitialReads--);
+        await new Promise((resolve) => setTimeout(resolve, 40));
       }
       let data;
       if (url.pathname.endsWith("/capabilities"))
@@ -326,6 +334,7 @@ test("scoped management UI handles authentication, result access, capability gat
       1,
       "failed authentication must not retry without credentials",
     );
+    assert.equal(overlappingInitialReads, 0, "initial jobs and memory reads must fit a single-client pool");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
