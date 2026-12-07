@@ -493,27 +493,11 @@ class ManagementGateway:
             "consolidate_memory_support": "consolidate",
         }
         if name == "delete_memory":
-            from .manual import owned_record
+            from .manual import delete_owned_memory
 
-            with client.backend.transaction(ns):
-                entity = owned_record(client, scope, body.entity_id)
-                if entity.metadata.get("legal_hold"):
-                    raise HTTPException(409, "Memory is under legal hold")
-                if "learning" in entity.metadata:
-                    if self.learning.evidence is None:
-                        raise HTTPException(409, "Learning lifecycle is disabled")
-                    self.learning.evidence._entity(scope, entity.id, client)
-                client.delete_entity_by_id(ns, entity.id)
-                if "learning" in entity.metadata:
-                    from altk_evolve.learning.verification import record_result_state
-
-                    record_result_state(
-                        client.backend.conn,
-                        scope,
-                        entity.id,
-                        {**entity.metadata["learning"], "verification": "deleted"},
-                    )
-            return {"deleted": True, "entity_id": body.entity_id}
+            return delete_owned_memory(
+                client, scope, body.entity_id, self.learning.evidence
+            )
         if name in {"inspect_memory_evidence", "edit_memory_content"}:
             from .manual import edit_manual, inspect_manual, owned_record
 
@@ -540,14 +524,14 @@ class ManagementGateway:
             if method == "delete":
                 args["client"] = client
             result = getattr(self.learning.history, method)(scope, **args)
-            return (
-                [
-                    v.model_dump(mode="json") if hasattr(v, "model_dump") else v
-                    for v in result
-                ]
-                if isinstance(result, list)
-                else result
-            )
+            if isinstance(result, list):
+                return {
+                    "items": [
+                        v.model_dump(mode="json") if hasattr(v, "model_dump") else v
+                        for v in result
+                    ]
+                }
+            return result
         if name in {
             "list_memories",
             "read_memory",

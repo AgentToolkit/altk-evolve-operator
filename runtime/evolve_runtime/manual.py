@@ -83,3 +83,26 @@ def edit_manual(client, scope, entity, content, expected_revision):
     except ConcurrentEntityUpdate:
         raise HTTPException(409, "Memory revision changed") from None
     return inspect_manual(owned_record(client, scope, entity.id))
+
+
+def delete_owned_memory(client, scope, entity_id, evidence=None):
+    """Share one receipt-aware deletion transaction across personal transports."""
+    with client.backend.transaction(scope.namespace_id):
+        entity = owned_record(client, scope, entity_id)
+        if entity.metadata.get("legal_hold"):
+            raise HTTPException(409, "Memory is under legal hold")
+        if "learning" in entity.metadata:
+            if evidence is None:
+                raise HTTPException(409, "Learning lifecycle is disabled")
+            evidence._entity(scope, entity.id, client)
+        client.delete_entity_by_id(scope.namespace_id, entity.id)
+        if "learning" in entity.metadata:
+            from altk_evolve.learning.verification import record_result_state
+
+            record_result_state(
+                client.backend.conn,
+                scope,
+                entity.id,
+                {**entity.metadata["learning"], "verification": "deleted"},
+            )
+    return {"deleted": True, "entity_id": entity_id}

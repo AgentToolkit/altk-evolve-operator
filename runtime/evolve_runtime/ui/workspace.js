@@ -345,7 +345,7 @@ export function installWorkspace({ container, api, capabilities, openapi }) {
     }
     if (name === "list_conversations") {
       const cards = node("div");
-      for (const conversation of result || []) {
+      for (const conversation of result.items || []) {
         const card = node("article");
         card.className = "memory-card";
         card.append(

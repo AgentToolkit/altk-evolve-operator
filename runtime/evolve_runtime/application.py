@@ -289,6 +289,7 @@ def create_application(
         gate=pool,
         lifespan=lifespan,
         application_id=application_id,
+        learning=learning,
         client_pool=pool,
         local_principal=local_principal,
     )

@@ -1,6 +1,7 @@
 """Authenticated router assembly with injected client ownership and lifecycle."""
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+
 from .auth import AuthenticationError
 
 
@@ -12,9 +13,10 @@ class PersonalMemoryClient:
     inventory scan as retrieval or running access-stamping read hooks.
     """
 
-    def __init__(self, client, application_id=None):
+    def __init__(self, client, application_id=None, scope=None, evidence=None):
         self.client = client
         self.application_id = application_id
+        self.scope, self.evidence = scope, evidence
 
     def search_entities(self, namespace_id, query=None, filters=None, limit=100):
         filters = dict(filters or {})
@@ -27,11 +29,28 @@ class PersonalMemoryClient:
     def update_entities(self, namespace_id, entities, **arguments):
         # Only this trusted direct-user transport stamps manual origin. Queued
         # processors use the raw client and retain receipt-bound evidence states.
-        protected = [entity.model_copy(update={"metadata": {**entity.metadata, "runtime_origin": "user_asserted"}}) for entity in entities]
+        protected = [
+            entity.model_copy(
+                update={
+                    "metadata": {**entity.metadata, "runtime_origin": "user_asserted"}
+                }
+            )
+            for entity in entities
+        ]
         return self.client.update_entities(namespace_id, protected, **arguments)
 
     def delete_entity_by_id(self, namespace_id, entity_id):
-        records = self.client.backend.scan_entities(namespace_id, filters={"id": entity_id}, limit=1)
+        if self.scope is not None:
+            from .manual import delete_owned_memory
+
+            if namespace_id != self.scope.namespace_id:
+                raise HTTPException(404, "Memory unavailable")
+            return delete_owned_memory(
+                self.client, self.scope, entity_id, self.evidence
+            )
+        records = self.client.backend.scan_entities(
+            namespace_id, filters={"id": entity_id}, limit=1
+        )
         if records and records[0].metadata.get("legal_hold"):
             raise HTTPException(409, "Memory is under legal hold")
         return self.client.delete_entity_by_id(namespace_id, entity_id)
@@ -72,9 +91,10 @@ def build_app(
     client_pool=None,
     local_principal=None,
     application_id=None,
+    learning=None,
 ):
     if router_builder is None:
-        from altk_evolve.frontend.api.memory import build_memory_router, MemoryScope
+        from altk_evolve.frontend.api.memory import MemoryScope, build_memory_router
 
         router_builder, scope_type = build_memory_router, MemoryScope
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -135,12 +155,26 @@ def build_app(
 
     async def scoped_client(request: Request, scope=Depends(authenticated_scope)):
         personal = request.url.path.startswith("/api/evolve/memory/")
+        trusted_scope = None
+        if learning is not None:
+            from altk_evolve.learning import LearningScope
+
+            trusted_scope = LearningScope(
+                learning.tenant, namespace, scope.user_id, learning.application_id
+            )
+        evidence = learning.evidence if learning is not None else None
         if client_pool is None:
-            yield PersonalMemoryClient(client, application_id) if personal else client
+            yield (
+                PersonalMemoryClient(client, application_id, trusted_scope, evidence)
+                if personal
+                else client
+            )
         else:
             async with client_pool.borrow() as borrowed:
                 yield (
-                    PersonalMemoryClient(borrowed, application_id)
+                    PersonalMemoryClient(
+                        borrowed, application_id, trusted_scope, evidence
+                    )
                     if personal
                     else borrowed
                 )

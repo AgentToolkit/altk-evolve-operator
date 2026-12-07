@@ -99,7 +99,9 @@ def test_native_modes_publish_inspect_edit_and_withdraw(
     class Source:
         def fetch(self, scope, reference):
             assert scope.subject_id == "alice" and scope.application_id == "app"
-            return snapshot
+            return snapshot.model_copy(
+                update={"conversation_id": reference.conversation_id}
+            )
 
     registry = SourceRegistry()
     registry.register("fixture", Source())
@@ -273,6 +275,18 @@ def test_native_modes_publish_inspect_edit_and_withdraw(
                 == "unsupported"
             )
             if history_mode == "managed":
+                for operation, arguments in [
+                    ("list_conversations", {}),
+                    ("read_conversation", {"conversation_id": "conversation"}),
+                ]:
+                    history_result = rpc(
+                        http,
+                        hdr,
+                        "tools/call",
+                        {"name": operation, "arguments": arguments},
+                    )
+                    assert not history_result.get("isError"), history_result
+                    assert json.loads(history_result["content"][0]["text"])["items"]
                 assert (
                     action(
                         "read_conversation", {"conversation_id": "conversation"}
@@ -425,6 +439,63 @@ def test_native_modes_publish_inspect_edit_and_withdraw(
                 == 200
             )
             assert action("delete_memory", {"entity_id": manual_id}).status_code == 200
+            # Both ordinary REST deletion and the MCP operation update publication receipts.
+            if history_mode == "managed":
+                deletion_input = {
+                    "conversation_id": "delete-conversation",
+                    "request_id": "delete-delivery",
+                    "messages": [
+                        {"role": "user", "content": "derived test preference"}
+                    ],
+                    "event_ids": ["event-1"],
+                }
+            else:
+                deletion_input = submission(identity="delete-delivery")
+                deletion_input["trajectory"]["messages"][0]["content"] = (
+                    "derived test preference"
+                )
+                deletion_input["trajectory"]["batch"]["conversation_id"] = (
+                    "delete-conversation"
+                )
+                deletion_input["evidence"].update(
+                    conversation_id="delete-conversation",
+                    event_ids=["event-1"],
+                    content_digest=snapshot.content_digest,
+                )
+            deletion_job = http.post(path, headers=hdr, json=deletion_input)
+            assert deletion_job.status_code == 202, deletion_job.text
+            deletion_status = deletion_job.json()["status_url"]
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                state = http.get(deletion_status, headers=hdr).json()
+                if state["status"] == "succeeded":
+                    break
+                time.sleep(0.05)
+            deleted_id = state["result_refs"][0]["entity_id"]
+            assert (
+                action("verify_memory", {"entity_id": deleted_id}).json()[
+                    "verification"
+                ]
+                == "verified"
+            )
+            if history_mode == "managed":
+                assert (
+                    http.delete(
+                        "/api/evolve/memory/entities/" + deleted_id, headers=hdr
+                    ).status_code
+                    == 200
+                )
+            else:
+                removed = rpc(
+                    http,
+                    hdr,
+                    "tools/call",
+                    {"name": "delete_memory", "arguments": {"entity_id": deleted_id}},
+                )
+                assert not removed.get("isError"), removed
+            publication = http.get(deletion_status, headers=hdr).json()
+            assert publication["result_states"][deleted_id] == "deleted"
+            assert publication["result_status"] == "withdrawn"
             assert len(clients) == count
     finally:
         auth.doCleanups()
