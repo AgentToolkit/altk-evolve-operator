@@ -517,3 +517,59 @@ footer {
   padding-left: 20px;
   line-height: 1.8;
 }
+
+.management {
+  margin-top: 24px;
+  padding: 24px;
+}
+.management form {
+  display: grid;
+  gap: 16px;
+  max-width: 680px;
+  margin: 20px 0;
+}
+.management label {
+  display: grid;
+  gap: 6px;
+}
+.management input,
+.management textarea,
+.management select,
+.management > select {
+  padding: 10px;
+  border: 1px solid #aaa;
+  border-radius: 6px;
+  font: inherit;
+  max-width: 100%;
+}
+.management input[type="checkbox"] {
+  justify-self: start;
+}
+.operation-result {
+  border-left: 2px solid #ddd;
+  margin: 8px 0;
+  padding-left: 12px;
+  overflow-wrap: anywhere;
+}
+
+.workflow-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.memory-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+.memory-card {
+  padding: 18px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.memory-card > button {
+  margin: 4px;
+}

@@ -45,6 +45,7 @@ export function jobView(value) {
     finished_at: text(value.finished_at),
     profile_id: text(value.profile_id),
     profile_revision: number(value.profile_revision),
+    revision: number(value.revision),
     attempts: number(value.attempts),
     max_attempts: number(value.max_attempts),
     input_expires_at: text(value.input_expires_at),

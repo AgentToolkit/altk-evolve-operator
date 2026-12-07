@@ -1,3 +1,4 @@
+import { installWorkspace } from "./workspace.js";
 import { jobView, entityPath, errorText } from "./model.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -25,11 +26,15 @@ function notice(message = "", error = false) {
   $("notice").className = `notice${error ? " error" : ""}`;
   $("notice").hidden = !message;
 }
-async function api(path, controller = state.controller) {
+async function api(path, controller = state.controller, options = {}) {
+  controller ||= state.controller;
   const headers = { Accept: "application/json" };
+  if (options.body) headers["Content-Type"] = "application/json";
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const response = await fetch(`/api/evolve${path}`, {
     headers,
+    method: options.method || "GET",
+    body: options.body ? JSON.stringify(options.body) : undefined,
     signal: controller.signal,
     credentials: "omit",
     cache: "no-store",
@@ -207,7 +212,9 @@ function renderDetail(job) {
     const row = el("div", "result");
     const button = el("button", "", result.entity_id);
     button.type = "button";
-    button.disabled = job.result_status === "pending_evidence";
+    button.disabled =
+      job.result_status === "pending_evidence" &&
+      !state.capabilities?.operations?.includes("inspect_memory_evidence");
     const content = el(
       "p",
       "",
@@ -219,11 +226,20 @@ function renderDetail(job) {
       const controller = state.controller;
       button.disabled = true;
       try {
-        const memory = await api(entityPath(result.entity_id), controller);
+        const inspect = state.capabilities?.operations?.includes(
+          "inspect_memory_evidence",
+        );
+        const memory = inspect
+          ? await api("/actions/inspect_memory_evidence", controller, {
+              method: "POST",
+              body: { entity_id: result.entity_id },
+            })
+          : await api(entityPath(result.entity_id), controller);
         if (controller !== state.controller || state.selected !== job.job_id)
           return;
-        content.textContent =
-          typeof memory.content === "string"
+        content.textContent = memory.verification
+          ? `Claim: ${typeof memory.content === "string" ? memory.content : "Not available"}. Evidence state: ${memory.verification}. ${memory.quotes?.map((q) => `${q.event_id}: ${q.quote}`).join(" · ") || "No currently authorized excerpts."}`
+          : typeof memory.content === "string"
             ? memory.content
             : typeof memory.content_preview === "string"
               ? memory.content_preview
@@ -288,6 +304,28 @@ function renderDetail(job) {
     );
   }
   panel.append(evidence);
+  for (const [operation, label] of [
+    ["cancel_job", "Cancel job"],
+    ["retry_job", "Retry job"],
+  ]) {
+    if (!state.capabilities?.operations?.includes(operation)) continue;
+    const button = el("button", "secondary", label);
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await api(
+          `/learning-jobs/${encodeURIComponent(job.job_id)}/${operation === "cancel_job" ? "cancel" : "retry"}`,
+          null,
+          { method: "POST", body: { expected_revision: job.revision } },
+        );
+        await select(job.job_id);
+      } catch (error) {
+        notice(errorText(error), true);
+        button.disabled = false;
+      }
+    });
+    panel.append(button);
+  }
   $("detail").replaceChildren(panel);
 }
 async function select(id) {
@@ -357,6 +395,8 @@ function disconnect() {
   $("connection-badge").className = "badge";
   $("connection-badge").textContent = "Disconnected";
   $("capabilities").hidden = true;
+  $("management-workspace").replaceChildren();
+  $("management-workspace").hidden = true;
   $("disconnect-button").hidden = true;
   $("refresh-button").disabled = true;
   $("more-button").hidden = true;
@@ -385,6 +425,14 @@ $("connect-form").addEventListener("submit", async (event) => {
     state.connected = true;
     state.capabilities = result;
     capabilities(result);
+    const openapi = await api("/openapi.json", controller);
+    if (controller !== state.controller) return;
+    installWorkspace({
+      container: $("management-workspace"),
+      api,
+      capabilities: result,
+      openapi,
+    });
     $("connection-badge").className = "badge connected";
     $("connection-badge").textContent = "Connected";
     $("disconnect-button").hidden = false;

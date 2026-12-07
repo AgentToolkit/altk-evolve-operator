@@ -60,9 +60,81 @@ test("scoped management UI handles authentication, result access, capability gat
         data = {
           history_mode: "external",
           auth_mode: mode,
-          operations: enabled ? ["list_jobs", "read_job"] : [],
+          operations: enabled
+            ? [
+                "list_jobs",
+                "read_job",
+                "read_processing_profile",
+                ...(mode === "Local"
+                  ? [
+                      "list_memories",
+                      "inspect_memory_evidence",
+                      "edit_memory_content",
+                      "delete_memory",
+                    ]
+                  : []),
+              ]
+            : [],
           input_retention: { max_age_seconds: 3600, purges_payload: true },
         };
+      else if (url.pathname.endsWith("/openapi.json")) {
+        const operation = (properties, required = Object.keys(properties)) => ({
+          post: {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: { type: "object", properties, required },
+                },
+              },
+            },
+          },
+        });
+        data = {
+          paths: {
+            "/api/evolve/actions/read_processing_profile": operation({
+              profile_id: { type: "string" },
+            }),
+            "/api/evolve/actions/list_memories": operation({}),
+            "/api/evolve/actions/inspect_memory_evidence": operation({
+              entity_id: { type: "string" },
+            }),
+            "/api/evolve/actions/edit_memory_content": operation({
+              entity_id: { type: "string" },
+              content: { type: "string" },
+              expected_revision: { type: "string" },
+            }),
+            "/api/evolve/actions/delete_memory": operation({
+              entity_id: { type: "string" },
+            }),
+          },
+        };
+      } else if (url.pathname.endsWith("/actions/list_memories"))
+        data = {
+          items: [
+            {
+              id: "memory-1",
+              type: "fact",
+              content: "Manage this memory",
+              metadata: { title: "My preference" },
+            },
+          ],
+        };
+      else if (url.pathname.endsWith("/actions/inspect_memory_evidence"))
+        data = {
+          entity_id: "memory-1",
+          content: "Manage this memory",
+          revision: "current-record-revision",
+          verification: "verified",
+          quotes: [{ event_id: "event-1", quote: "Exact supporting text" }],
+        };
+      else if (url.pathname.endsWith("/actions/edit_memory_content")) {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        const body = JSON.parse(raw);
+        requests.at(-1).body = body;
+        data = { entity_id: body.entity_id, verification: "pending" };
+      } else if (url.pathname.endsWith("/actions/read_processing_profile"))
+        data = { profile_id: "mine", revision: 2 };
       else if (url.pathname.endsWith("/learning-jobs"))
         data = { items: [job], next_cursor: null };
       else if (url.pathname.endsWith("/learning-jobs/job-1")) data = job;
@@ -77,7 +149,15 @@ test("scoped management UI handles authentication, result access, capability gat
     }
     const name =
       url.pathname === "/ui/" ? "index.html" : url.pathname.split("/").at(-1);
-    if (!["index.html", "app.css", "app.js", "model.mjs"].includes(name)) {
+    if (
+      ![
+        "index.html",
+        "app.css",
+        "app.js",
+        "model.mjs",
+        "workspace.js",
+      ].includes(name)
+    ) {
       res.statusCode = 404;
       res.end();
       return;
@@ -188,6 +268,44 @@ test("scoped management UI handles authentication, result access, capability gat
     await page.getByRole("button", { name: "Connect", exact: true }).click();
     await page.getByText("Local · fixed identity", { exact: true }).waitFor();
     assert(requests.every((request) => request.auth === undefined));
+    await page.getByRole("button", { name: "Memories", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "My preference", exact: true })
+      .waitFor();
+    await page.getByRole("button", { name: "Evidence", exact: true }).click();
+    await page.getByText("Exact supporting text", { exact: true }).waitFor();
+    await page
+      .getByRole("button", { name: "Edit this memory", exact: true })
+      .click();
+    assert.equal(
+      await page.getByLabel("Entity id", { exact: true }).inputValue(),
+      "memory-1",
+    );
+    assert.equal(
+      await page.getByLabel("Expected revision", { exact: true }).inputValue(),
+      "current-record-revision",
+    );
+    await page.getByLabel("Content", { exact: true }).fill("Updated statement");
+    await page
+      .getByRole("button", { name: "Edit content and revalidate", exact: true })
+      .click();
+    await page.getByText("pending", { exact: true }).waitFor();
+    const edited = requests.find((request) =>
+      request.path.endsWith("/actions/edit_memory_content"),
+    );
+    assert.equal(edited.body.content, "Updated statement");
+    await page
+      .getByLabel("Memory workflow", { exact: true })
+      .selectOption("read_processing_profile");
+    await page.getByLabel("Profile id", { exact: true }).fill("mine");
+    await page
+      .getByRole("button", { name: "Read profile", exact: true })
+      .click();
+    await page.getByText("Revision:", { exact: true }).waitFor();
+    assert.match(
+      await page.locator("#management-workspace").innerText(),
+      /mine/,
+    );
     await page.getByRole("button", { name: "Disconnect", exact: true }).click();
     enabled = false;
     requests.length = 0;
