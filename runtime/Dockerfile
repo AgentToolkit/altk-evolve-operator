@@ -18,6 +18,7 @@ COPY --from=evolve altk_evolve /src/evolve/altk_evolve
 COPY runtime /src/runtime
 COPY --from=frontend /src/runtime/evolve_runtime/ui/dist /src/runtime/evolve_runtime/ui/dist
 RUN pip install '/src/evolve[server,pgvector,fastembed,pii-regex,secrets]' /src/runtime
+RUN python /src/runtime/check_core_contract.py
 RUN python /src/runtime/check_protection_image.py
 ENV FASTEMBED_CACHE_PATH=/opt/models
 RUN python -c 'from fastembed import TextEmbedding; m=TextEmbedding(model_name="BAAI/bge-small-en-v1.5",cache_dir="/opt/models"); assert len(next(m.embed(["offline embedding validation"]))) == 384'
