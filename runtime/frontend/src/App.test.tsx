@@ -264,3 +264,15 @@ it("offers gateway sign-in instead of token entry after session expiry", async (
     expect(screen.queryByLabelText(/Bearer token/)).not.toBeInTheDocument();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("offers sign-in when the session expires after workspace initialization", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("capabilities")
+    ? {ok:true, json:async () => caps}
+    : {ok:false, status:401, headers:new Headers({"X-Evolve-Login":"/auth/login"})}));
+  try {
+    render(<App />);
+    expect(await screen.findByRole("link", {name:"Sign in"})).toHaveAttribute("href", "/auth/login");
+    expect(screen.getByRole("alert")).toHaveTextContent("session has expired");
+    expect(screen.queryByLabelText(/Bearer token/)).not.toBeInTheDocument();
+  } finally { vi.unstubAllGlobals(); }
+});

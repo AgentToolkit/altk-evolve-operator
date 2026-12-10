@@ -25,7 +25,7 @@ export class ApiError extends Error {
 export function safeLoginPath(value: string | null | undefined): string | undefined {
   return value && /^\/[A-Za-z0-9][A-Za-z0-9/_-]*$/.test(value) ? value : undefined;
 }
-export function makeApi(token: string): Api {
+export function makeApi(token: string, onAuthenticationRequired?: (loginPath?: string) => void): Api {
   return async (path, body, signal) => {
     // Only known read requests may be retried after transient client-pool pressure.
     const readOnly =
@@ -66,6 +66,9 @@ export function makeApi(token: string): Api {
       });
     }
     if (!response.ok) {
+      if (response.status === 401) {
+        onAuthenticationRequired?.(safeLoginPath(response.headers?.get("X-Evolve-Login")));
+      }
       if (response.status === 409) {
         const problem = await response.json().catch(() => null);
         const safeMessages = new Set([

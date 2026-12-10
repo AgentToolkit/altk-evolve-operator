@@ -578,7 +578,12 @@ export default function App() {
     [session, setSession] = useState(0),
     [memoryRevision, setMemoryRevision] = useState(0),
     [disconnected, setDisconnected] = useState(false);
-  const api = useMemo(() => makeApi(token), [token]);
+  const api = useMemo(() => makeApi(token, (path) => {
+    setAuthenticationRequired(true);
+    setLoginPath(path);
+    setCapabilities(null);
+    setError(path ? "Your session has expired. Sign in to continue." : "Access denied. Check your session credentials.");
+  }), [token]);
   useEffect(() => {
     const onHash = () => {
       if (location.hash === "#ask") setAskOpen(true);
