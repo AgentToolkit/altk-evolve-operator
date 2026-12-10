@@ -4,11 +4,13 @@ import hashlib
 import json
 
 from pydantic import BaseModel, ConfigDict, Field
+from altk_evolve.learning.models import ConversationURL
 
 
 class ManagedSave(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conversation_id: str = Field(min_length=1, max_length=256)
+    conversation_url: ConversationURL | None = None
     request_id: str = Field(min_length=1, max_length=256)
     messages: list[dict] = Field(min_length=1, max_length=1000)
     event_ids: list[str] | None = None
@@ -24,7 +26,7 @@ class ManagedSave(BaseModel):
         from altk_evolve.learning import LearningSubmission
 
         material = self.model_dump(
-            exclude={"request_id", "processing_profile", "profile_revision"}
+            exclude={"request_id", "processing_profile", "profile_revision", "conversation_url"}
         )
         revision = hashlib.sha256(
             json.dumps(
@@ -73,6 +75,7 @@ class ManagedSave(BaseModel):
                 },
                 "evidence": {
                     "source_id": "managed",
+                    "conversation_url": self.conversation_url,
                     "conversation_id": self.conversation_id,
                     "event_ids": event_ids,
                     "context_event_ids": context_ids,

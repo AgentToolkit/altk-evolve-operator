@@ -2,6 +2,13 @@
 # docker buildx build --platform linux/arm64 --load -f runtime/Dockerfile \
 #   --build-context evolve=./work/upstream/altk-evolve -t altk-evolve-runtime:poc .
 # The supplied upstream must include the shared namespace-store/scheduler APIs.
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /src/runtime/frontend
+COPY runtime/frontend/package.json runtime/frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY runtime/frontend ./
+RUN npm run build
+
 FROM python:3.12-slim AS dependencies
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
 RUN python -m venv /opt/venv
@@ -9,6 +16,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY --from=evolve pyproject.toml README.md /src/evolve/
 COPY --from=evolve altk_evolve /src/evolve/altk_evolve
 COPY runtime /src/runtime
+COPY --from=frontend /src/runtime/evolve_runtime/ui/dist /src/runtime/evolve_runtime/ui/dist
 RUN pip install '/src/evolve[server,pgvector,fastembed,pii-regex,secrets]' /src/runtime
 RUN python /src/runtime/check_protection_image.py
 ENV FASTEMBED_CACHE_PATH=/opt/models

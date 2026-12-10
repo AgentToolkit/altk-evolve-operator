@@ -30,6 +30,21 @@ class Inventory(Input):
     entity_types: list[Literal["fact", "guideline", "trajectory"]] | None = None
 
 
+class AskEvolve(Input):
+    question: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=256)
+    entity_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(
+        default_factory=list, max_length=8
+    )
+
+
+class Correction(Input):
+    request_id: str = Field(min_length=1, max_length=256)
+    entity_id: str = Field(min_length=1, max_length=256)
+    expected_revision: str = Field(min_length=1, max_length=128)
+    clarification: str = Field(min_length=1, max_length=8000)
+
+
 class EntityID(Input):
     entity_id: str = Field(min_length=1, max_length=256)
 
@@ -40,6 +55,8 @@ class MetadataEdit(EntityID):
 
 
 class Guidelines(Input):
+    include_scores: bool = False
+    min_similarity: float | None = Field(default=None, ge=-1, le=1, allow_inf_nan=False)
     query: str = Field(min_length=1, max_length=10000)
     limit: int = Field(default=10, ge=1, le=100)
 
@@ -133,6 +150,12 @@ class Operation:
 
 OPERATIONS = [
     Operation(
+        "ask_evolve",
+        AskEvolve,
+        "evolve:read",
+        "Investigate your scoped memory evidence using the configured model without writing.",
+    ),
+    Operation(
         "list_memories",
         Inventory,
         "evolve:read",
@@ -150,7 +173,7 @@ OPERATIONS = [
         "retrieve_guidelines",
         Guidelines,
         "evolve:read",
-        "Retrieve scoped guidelines and their IDs and revisions; retrieval does not assert model use.",
+        "Retrieve scoped guidelines for a task-specific query. Optional include_scores returns cosine similarity, not confidence; min_similarity rejects weaker matches. limit is a maximum. Retrieval does not assert model use.",
     ),
     Operation(
         "record_memory_attribution",
@@ -350,6 +373,23 @@ class ManagementGateway:
                     "Delete owned history and revalidate derived memories.",
                 ),
             ]
+        if (
+            learning.history_mode == "managed"
+            and learning.history is not None
+            and learning.evidence is not None
+            and learning.supported
+        ):
+            operations.append(
+                Operation(
+                    "submit_memory_correction",
+                    Correction,
+                    "evolve:write",
+                    "Archive clarification as evidence and submit an ordinary learning job; native verification and conflict resolution determine actual changes.",
+                )
+            )
+        from .admin import OPERATIONS as admin_operations
+
+        operations += admin_operations
         self.operations = {operation.name: operation for operation in operations}
 
     def available(self, principal):
@@ -392,6 +432,12 @@ class ManagementGateway:
             )
             from altk_evolve.retention.service import RetentionError
 
+            from altk_evolve.preferences import PreferenceConflict, MemoryDisabled
+
+            if isinstance(exc, PreferenceConflict):
+                raise HTTPException(409, "Preference revision conflict") from None
+            if isinstance(exc, MemoryDisabled):
+                raise HTTPException(409, "Memory is disabled") from None
             if isinstance(exc, LearningNotFound):
                 raise HTTPException(404, "Memory or source unavailable") from None
             if isinstance(exc, LearningForbidden):
@@ -418,6 +464,28 @@ class ManagementGateway:
         scope = self.learning.scope(principal)
         ns, app = scope.namespace_id, scope.application_id
         args = body.model_dump(exclude_none=True)
+        from .admin import OPERATIONS as admin_operations, run as run_admin, preferences
+
+        if name in {op.name for op in admin_operations}:
+            return run_admin(client, scope, name, body)
+        if name in {
+            "retrieve_guidelines",
+            "ask_evolve",
+            "edit_memory_metadata",
+            "add_memory_support",
+            "consolidate_memory_support",
+            "submit_memory_correction",
+            "edit_memory_content",
+        }:
+            preferences(client).require_enabled(scope)
+        if name == "ask_evolve":
+            from .investigator import investigate
+
+            return investigate(self, client, principal, body)
+        if name == "submit_memory_correction":
+            from .investigator import submit_correction
+
+            return submit_correction(self, client, scope, body)
         if name in {"delete_source_conversation", "read_source_deletion"}:
             from altk_evolve.learning import EvidenceReference
 
@@ -587,7 +655,13 @@ class ManagementGateway:
                 result["event"] = "supplied_to_model"
             return result
         if name == "retrieve_guidelines":
-            entities = client.search_entities(
+            search = (
+                client.search_entities_scored
+                if body.include_scores or body.min_similarity is not None
+                else client.search_entities
+            )
+            scored = body.include_scores or body.min_similarity is not None
+            matches = search(
                 ns,
                 query=body.query,
                 filters={
@@ -596,7 +670,9 @@ class ManagementGateway:
                     "metadata.agent_id": app,
                 },
                 limit=body.limit,
+                **({"min_similarity": body.min_similarity} if scored else {}),
             )
+            entities = [m.entity for m in matches] if scored else matches
             # Defense in depth against backends that ignore a filter.
             entities = [
                 e
@@ -609,6 +685,18 @@ class ManagementGateway:
                 "entity_ids": [e.id for e in entities],
                 "entity_revisions": {e.id: content_revision(e) for e in entities},
                 "attribution": "retrieved",
+                **(
+                    {
+                        "similarity_metric": "cosine",
+                        "entity_scores": {
+                            m.entity.id: m.similarity
+                            for m in matches
+                            if m.entity.id in {e.id for e in entities}
+                        },
+                    }
+                    if scored
+                    else {}
+                ),
             }
         if name == "list_processing_profiles":
             prefix = "personal-" + scope.key + "-"
@@ -724,6 +812,8 @@ class ManagementGateway:
             "cancel_retention_job": "cancel_job",
             "retention_audit": "list_audit",
         }
+        if name == "list_retention_policies":
+            args["include_disabled"] = True
         if name == "write_retention_schedule":
             args = {
                 "schedule_id": body.schedule_id,

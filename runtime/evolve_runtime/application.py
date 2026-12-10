@@ -114,9 +114,20 @@ def create_application(
             from .attribution import AttributionStore
 
             attribution = AttributionStore(connect)
+            from altk_evolve.preferences import MemoryPreferences
+
+            with connect() as preference_connection:
+                MemoryPreferences(preference_connection)
+
+            def check_preference(conn, scope, lock):
+                MemoryPreferences(conn, initialize=False).require_enabled(
+                    scope, lock=lock
+                )
+
             learning_service = LearningService(
                 PostgresLearningStore(connect),
                 allowed_profiles=learning_settings.allowed_profiles,
+                preference_check=check_preference,
                 profile_authorizer=lambda scope, profile_id: profile_id.startswith(
                     "personal-" + scope.key + "-"
                 ),
@@ -304,6 +315,11 @@ def create_application(
     from fastapi.staticfiles import StaticFiles
 
     ui = Path(__file__).parent / "ui"
+    # Release images build the Carbon app. Source-only Python development retains
+    # the existing management page until `npm run build` supplies dist/index.html.
+    built_ui = ui / "dist"
+    if (built_ui / "index.html").is_file():
+        ui = built_ui
     if ui.is_dir():
         app.mount("/ui", StaticFiles(directory=ui, html=True), name="ui")
     app.state.learning_worker = worker

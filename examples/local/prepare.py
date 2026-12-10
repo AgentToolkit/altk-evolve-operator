@@ -42,6 +42,9 @@ def main():
         "--keychain-service",
         help="Optional macOS generic-password service name, never the key itself",
     )
+    parser.add_argument(
+        "--user", help="Fixed local owner; cannot change an existing instance"
+    )
     args = parser.parse_args()
     config = read_config(args.env_file)
     if args.keychain_service:
@@ -61,6 +64,48 @@ def main():
     root = Path(__file__).resolve().parent / ".local"
     root.mkdir(mode=0o700, exist_ok=True)
     root.chmod(0o700)
+
+    runtime_path = root / "runtime.json"
+    previous_runtime = (
+        json.loads(runtime_path.read_text()) if runtime_path.exists() else None
+    )
+    if previous_runtime:
+        if previous_runtime.get("auth_mode") != "Local":
+            parser.error(
+                "Existing settings are not Local mode; refusing to overwrite them"
+            )
+        if args.user and args.user != previous_runtime.get("local_user_id"):
+            parser.error("Changing the local owner requires a separate instance")
+        required = [
+            "admin-password",
+            "runtime-password",
+            "connection.json",
+            "ca.key",
+            "ca.crt",
+            "postgres.key",
+            "postgres.crt",
+        ]
+        if any(not (root / name).is_file() for name in required):
+            parser.error(
+                "Existing local state is incomplete. Restore its matching credentials and certificates; do not regenerate passwords against an existing volume."
+            )
+        for name in ("ca.crt", "postgres.crt"):
+            if subprocess.run(
+                [
+                    "openssl",
+                    "x509",
+                    "-checkend",
+                    "86400",
+                    "-noout",
+                    "-in",
+                    str(root / name),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ).returncode:
+                parser.error(
+                    "Local database certificate is expired or expires within a day. Renew it using the existing CA before starting; retain the database passwords."
+                )
 
     def write(name, value, *, mode=0o600):
         path = root / name
@@ -97,22 +142,20 @@ def main():
             }
         ),
     )
-    write(
-        "runtime.json",
-        json.dumps(
-            {
-                "namespace": "local-memory",
-                "instance_id": "local",
-                "application_id": "local-agent",
-                "auth_mode": "Local",
-                "local_user_id": "local-owner",
-                "history_mode": "managed",
-                "postgres_secret": "/local/connection.json",
-                "embedding_model": "BAAI/bge-small-en-v1.5",
-                "concurrency": 2,
-                "learning": {"enabled": True, "allowed_profiles": ["standard"]},
-            }
-        ),
+    runtime_value = json.dumps(
+        previous_runtime
+        or {
+            "namespace": "local-memory",
+            "instance_id": "local",
+            "application_id": "local-agent",
+            "auth_mode": "Local",
+            "local_user_id": args.user or "local-owner",
+            "history_mode": "managed",
+            "postgres_secret": "/local/connection.json",
+            "embedding_model": "BAAI/bge-small-en-v1.5",
+            "concurrency": 2,
+            "learning": {"enabled": True, "allowed_profiles": ["standard"]},
+        }
     )
     write(
         "init.sql",
@@ -185,6 +228,8 @@ def main():
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+    # Commit the completion marker only after all bootstrap assets exist.
+    write("runtime.json", runtime_value)
     for path in root.iterdir():
         if path.is_file():
             path.chmod(0o600)

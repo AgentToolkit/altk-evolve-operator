@@ -2,6 +2,7 @@
 
 import json
 import os
+from supervise import supervise
 from pathlib import Path
 
 os.environ.update(json.loads(Path("/local/inference.json").read_text()))
@@ -46,14 +47,16 @@ try:
     )
 finally:
     client.backend.close()
-# exec creates a fresh interpreter: bootstrap client hooks cannot race serving.
-os.execvp(
-    "evolve-runtime",
-    [
-        "evolve-runtime",
-        "--config=/local/runtime.json",
-        "--host=0.0.0.0",
-        "--port=8080",
-        "--http",
-    ],
+# The bootstrap client is closed before launching a fresh runtime interpreter.
+# Compose does not restart unhealthy containers by itself; supervise liveness.
+raise SystemExit(
+    supervise(
+        [
+            "evolve-runtime",
+            "--config=/local/runtime.json",
+            "--host=0.0.0.0",
+            "--port=8080",
+            "--http",
+        ]
+    )
 )

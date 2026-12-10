@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { it, expect, vi } from "vitest";
+import { Preferences, ProfileEditor, PolicyEditor } from "./AdminExtras";
+import type { Api } from "./api";
+it("does not optimistically enable memory after a revision conflict", async () => {
+  const api = vi.fn(async (path: string) => {
+    if (path.includes("write_")) throw Error("Revision conflict");
+    return {
+      instance_enabled: true,
+      user_enabled: false,
+      effective_enabled: false,
+      user_revision: 4,
+    };
+  }) as unknown as Api;
+  render(
+    <Preferences
+      api={api}
+      capabilities={{
+        operations: ["read_memory_preferences", "write_memory_preferences"],
+      }}
+    />,
+  );
+  const toggle = await screen.findByRole("switch");
+  fireEvent.click(toggle);
+  await screen.findByRole("alert");
+  expect(toggle).not.toBeChecked();
+  expect(api).toHaveBeenCalledWith("/actions/write_memory_preferences", {
+    enabled: true,
+    expected_revision: 4,
+  });
+});
+it("profile save pins the observed revision and preserves processor configuration", async () => {
+  const api = vi.fn(async () => ({ revision: 8 })) as unknown as Api;
+  render(
+    <ProfileEditor
+      record={{
+        profile_id: "standard",
+        revision: 7,
+        manifest: {
+          processors: [
+            {
+              id: "facts",
+              plugin: "evolve.facts",
+              config: { model: "existing", custom_setting: "preserved" },
+            },
+          ],
+        },
+      }}
+      api={api}
+      onClose={() => {}}
+      onSaved={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save revision" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/actions/write_processing_profile", {
+      profile_id: "standard",
+      expected_revision: 7,
+      definition: {
+        schema_version: 1,
+        processors: [
+          {
+            id: "facts",
+            plugin: "evolve.facts",
+            config: { model: "existing", custom_setting: "preserved" },
+          },
+        ],
+      },
+    }),
+  );
+});
+it("policy editing preserves source-deletion and missing-usage safeguards", async () => {
+  const api = vi.fn(async () => ({})) as unknown as Api;
+  const rule = {
+    name: "cleanup",
+    action: "delete",
+    source_deleted: true,
+    min_source_deleted_days: 30,
+    on_missing_access_signal: "skip",
+    cascade_derived: false,
+  };
+  render(
+    <PolicyEditor
+      record={{
+        policy_id: "p",
+        name: "Policy",
+        enabled: true,
+        policy: { rules: [rule] },
+      }}
+      api={api}
+      onClose={() => {}}
+      onSaved={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", {
+      policy_id: "p",
+      name: "Policy",
+      enabled: true,
+      policy: { rules: [rule] },
+    }),
+  );
+});

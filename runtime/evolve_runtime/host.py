@@ -22,11 +22,43 @@ class PersonalMemoryClient:
         filters = dict(filters or {})
         if self.application_id is not None:
             filters["metadata.agent_id"] = self.application_id
+        if self.scope is not None:
+            from .admin import preferences
+
+            if not preferences(self.client).get(
+                namespace_id, self.application_id, self.scope.subject_id
+            )["effective_enabled"]:
+                return []
         return self.client.search_entities(
             namespace_id, query=query, filters=filters, limit=limit
         )
 
+    def search_entities_scored(
+        self, namespace_id, query, filters=None, limit=10, min_similarity=None
+    ):
+        filters = dict(filters or {})
+        if self.application_id is not None:
+            filters["metadata.agent_id"] = self.application_id
+        if self.scope is not None:
+            from .admin import preferences
+
+            if not preferences(self.client).get(
+                namespace_id, self.application_id, self.scope.subject_id
+            )["effective_enabled"]:
+                return []
+        return self.client.search_entities_scored(
+            namespace_id, query, filters, limit, min_similarity
+        )
+
     def update_entities(self, namespace_id, entities, **arguments):
+        if self.scope is not None:
+            from .admin import preferences
+            from altk_evolve.preferences import MemoryDisabled
+
+            try:
+                preferences(self.client).require_enabled(self.scope)
+            except MemoryDisabled:
+                raise HTTPException(409, "Memory is disabled") from None
         # Only this trusted direct-user transport stamps manual origin. Queued
         # processors use the raw client and retain receipt-bound evidence states.
         protected = [

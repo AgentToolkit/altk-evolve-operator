@@ -1,3 +1,63 @@
+# Evolve memory workspace
+
+The current Carbon React workspace is built from `runtime/frontend` and served by
+the runtime at `/ui/`. The memory browser leads with the selected belief and a source excerpt; source browsing is separate from the technical record. Ask Evolve opens alongside it at full reading height on desktop, with a direct answer and source links. Full evidence and coverage limits have a separate reading view. The inspector selects the first available memory. It uses the
+runtime's authenticated, user-scoped API; it does not mount the legacy global
+namespace dashboard API. The previous static files in this directory remain a
+source-development fallback when the built frontend is absent.
+
+## Personal memory and administration
+
+**My memory** in the header returns to the personal memory page. Its inline
+switch controls whether agents can save and use that user's memories. Turning it
+off also disables Ask Evolve and memory-writing actions; browsing, inspecting,
+and deleting existing memories remain available. The application-wide setting
+can override the personal preference.
+
+Administration opens on application availability and reported records, with user
+lookup and configuration as onward tasks. It does not treat an enabled switch,
+record count, or retention success as evidence of learning or retrieval health.
+Administrators can browse observed accounts, search an account ID, or paste a
+conversation link containing a `conversation` query parameter. Accounts can be
+found from preferences or processing history even when no memories were saved.
+Read-only checks show effective preferences, scoped processing outcomes and the
+current presence of reported results. Missing history does not prove a conversation
+was never sent; a missing result does not establish why it disappeared. The UI
+separates current settings from historical outcomes and offers a copyable support
+summary. Contents, source payloads and arbitrary exception text are excluded.
+Missing access timestamps remain “Not recorded.”
+
+Retention presents a selected policy's consequences and automatic-run state,
+then a non-mutating preview before applying the policy. Reports stay attached to
+their policy; changing the selection cannot reuse another policy's preview.
+Policy definitions are namespace-shared; schedules and execution are scoped to
+the application. Enterprise provisioning and role assignment remain private hub
+responsibilities.
+
+## Build and serve
+
+```sh
+cd runtime/frontend
+npm ci
+npm run build
+```
+
+The build writes `runtime/evolve_runtime/ui/dist`, which is ignored by Git and
+included in Python distributions through package data. The runtime Dockerfile
+builds these assets in a Node stage before installing the Python runtime. No
+frontend dependencies or source fixtures are loaded from a CDN at runtime.
+
+Use the local Compose example for the configured runtime and database. Frontend
+changes alone can be developed with the Vite proxy described in the frontend
+package. The build and scoped API are the same for Local and OIDC deployments.
+Identity is never selected by a memory-list request body. Empty results and
+unavailable evidence are represented explicitly rather than fabricated.
+
+## Historical static UI
+
+The following documents the previous source-development fallback, not the new
+Carbon implementation:
+
 # Evolve learning workspace
 
 This small static management view is served by the runtime at `/ui/`. It inspects
@@ -68,3 +128,23 @@ pass is UI integration evidence, not live durable-learning acceptance.
 A `pending_evidence` result status is shown as an unpublished candidate, with
 memory-content reads disabled. Processing success never asserts evidence validity
 or publication to normal memory retrieval.
+
+## Real-runtime acceptance (2026-12-08)
+
+The Carbon app was exercised against the local managed runtime, including default
+selection, real verified source quotes, search, resizing, credential clearing, and
+mobile layout. A separate disposable namespace accepted a real user trajectory,
+learned and verified a notebook preference, and answered a source-evidence question
+using the configured `Azure/gpt-4.1` provider. A submitted clarification passed
+through the existing managed-history worker and verified-publication conflict
+resolution: the corrected green preference served, the blue-only fact was retired,
+and the new user event supplied direct supporting evidence. The original source
+was marked unsupported rather than silently rewritten.
+
+Corrections currently require managed history, a learned memory, write permission,
+and no legal hold. External-history and manually authored memory corrections are
+not advertised as supported through this workflow. Investigations remain stateless
+read-only requests; only actual clarification processing uses existing learning
+jobs. UI job activity supports recovery after a lost response. Local acceptance
+artifacts remain under ignored `work/ui-acceptance/`. This is development acceptance,
+not production load/failover qualification.

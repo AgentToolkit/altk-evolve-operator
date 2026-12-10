@@ -18,4 +18,4 @@ include = ["evolve_runtime*"]
 markers = ["unit: offline unit and component tests", "integration: tests requiring disposable services"]
 
 [tool.setuptools.package-data]
-evolve_runtime = ["ui/*"]
+evolve_runtime = ["ui/*", "ui/dist/*", "ui/dist/assets/*"]

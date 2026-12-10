@@ -240,3 +240,86 @@ parity and cross-user rejection with core schemas plus a scoped fake service;
 `EVOLVE_LEARNING_TEST_DSN`, creates and removes its own database, and executes
 native processing through authenticated MCP and REST. Its embeddings/processor
 are deterministic; it does not claim live-model or cluster fault qualification.
+
+### Links back to a custom agent
+
+An agent can include optional `conversation_url` in `save_trajectory` (MCP or
+REST managed-history submission), alongside `conversation_id` and `messages`:
+
+```json
+{
+  "conversation_id": "chat-42",
+  "conversation_url": "https://my-agent.example/conversations/chat-42",
+  "request_id": "chat-42-turn-7",
+  "messages": [{"role": "user", "content": "I prefer concise shipment updates."}]
+}
+```
+
+For `learn_from_trajectory`, put the same field in `evidence.conversation_url`.
+For automatic Langfuse ingestion, set `metadata.conversation_url` on the **root
+observation** whose session ID identifies the conversation. The URL should point
+to the custom agent's UI; it need not point to Langfuse.
+
+The link is optional source metadata, preserved in each derived memory's
+supporting references and returned by `inspect_memory_evidence`. It is not a
+memory claim or a source-fetch endpoint. Evolve never requests it. The inspector
+opens it in a new tab without sending a referrer; without it, the conversation ID
+remains copyable. Only absolute HTTP(S) URLs without embedded credentials are
+accepted; HTTP supports local agent UIs. The destination enforces its own access
+control. Do not include tokens or secrets in the URL.
+
+Supply a stable URL when submitting the conversation. Retrying an existing
+request with changed metadata follows the existing idempotency/conflict rules;
+this field is not an API to rewrite links on previously learned memories.
+
+### Administration and memory preferences
+
+The public runtime owns application-scoped administration through the same typed
+MCP tools and REST `/api/evolve/actions/*` operations. Its Carbon UI exposes:
+
+- `admin_list_memories`: cross-owner inventory filtered by owner and state.
+- `admin_list_users`: observed accounts from scoped memories, preferences and
+  learning receipts; searches ID text or an exact conversation reference.
+- `admin_read_user_diagnostics`: administrator-only effective preferences and safe
+  processing outcomes for a selected user/conversation. Historical result IDs are
+  compared with currently owned memories; truncated inventories return unknown
+  presence rather than false absence. These operations never expose memory content,
+  conversation payloads or raw exceptions, and do not change preferences or retry
+  processing. Identity provisioning and an enterprise people directory remain hub
+  responsibilities.
+  Namespace/application come from authenticated host configuration. Results omit
+  content, titles, source excerpts and arbitrary metadata; owner identifiers and
+  operational timestamps remain visible to authorized administrators.
+- Native retention policy editing/deletion, candidate inspection, mark/sweep,
+  schedule management, job inspection/cancellation and interrupted-job
+  acknowledgement. Recovery requires explicit confirmation that the owning worker
+  has stopped; it neither retries a job nor rolls back committed changes.
+- Revisioned processing-profile edits. Accepted learning jobs keep their pinned
+  plans; subsequent batches use the new revision.
+- `read_memory_preferences`, `write_memory_preferences` and
+  `write_instance_memory_preferences`. Personal changes require write permission;
+  application-wide changes require admin permission. Updates use observed
+  revisions and durable PostgreSQL storage. Instance-off overrides user-on.
+
+Disabling memory preserves inspection/deletion and source history. The runtime
+blocks fresh recall and direct extraction, and the learning service checks the
+preference before generation and under a shared lock before committing candidates.
+Already-returned context cannot be removed from an agent's prompt. Managed history
+still archives turns atomically, with a cancelled `memory_disabled` receipt and no
+queued extraction. External learning submissions are rejected while disabled.
+Re-enabling does not automatically replay skipped history.
+
+These capabilities belong to Evolve. The private hub remains responsible for
+enterprise identities/role assignments, tenant provisioning and deployment
+orchestration. The public runtime validates trusted claims and permissions; it
+neither provisions tenants nor exposes role-assignment controls. This increment
+adds no legal-hold controls.
+
+This preview requires the matching core `MemoryPreferences` service and learning
+admission/commit guard changes. The development PoC image includes them; upgrading
+only the frontend or using an older core wheel is insufficient.
+
+Browser authentication is a deployment integration, separate from API token
+validation. See [browser integration](../docs/auth/browser-integration.md) for
+Local, enterprise gateway and existing-agent session patterns, the sign-in
+challenge contract, and qualification limits.

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import AuthenticationError
+from altk_evolve.preferences import MemoryDisabled
 
 
 class LearningSettings(BaseModel):
@@ -156,6 +157,8 @@ class LearningGateway:
                     partial(getattr(target, method), scope, **arguments),
                     abandon_on_cancel=False,
                 )
+        except MemoryDisabled:
+            raise HTTPException(409, "Memory is disabled") from None
         except LearningNotFound:
             raise HTTPException(404, "Learning job not found") from None
         except LearningForbidden:

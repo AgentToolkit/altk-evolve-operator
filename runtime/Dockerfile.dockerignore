@@ -3,3 +3,8 @@
 !runtime/**
 runtime/tests
 runtime/**/__pycache__
+
+runtime/frontend/node_modules
+runtime/frontend/coverage
+runtime/evolve_runtime/ui/dist
+runtime/frontend/*.tsbuildinfo

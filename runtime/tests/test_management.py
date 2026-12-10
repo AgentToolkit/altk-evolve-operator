@@ -23,6 +23,7 @@ pytestmark = pytest.mark.unit
 class Pool:
     def __init__(self):
         self.client = Mock()
+        self.client.backend.conn.execute.return_value.fetchall.return_value = []
 
     def ready(self):
         return True
@@ -315,3 +316,140 @@ def test_all_background_clients_initialize_before_any_work(monkeypatch):
             "worker-initialize",
             "worker-initialize",
         ]
+
+
+def test_admin_inventory_redacts_content_and_rejects_foreign_scope(workspace):
+    from datetime import datetime, timezone
+    from evolve_runtime.admin import AdminInventory
+
+    http, manager, client, alice = workspace
+    assert (
+        http.post("/api/evolve/actions/admin_list_memories", json={}).status_code == 403
+    )
+    admin = Principal("operator", frozenset({"evolve:read", "evolve:admin"}))
+    client.scan_entities.return_value = [
+        SimpleNamespace(
+            id=str(i),
+            type="fact",
+            created_at=datetime.now(timezone.utc),
+            content="secret",
+            metadata={
+                "agent_id": app,
+                "user_id": owner,
+                "title": "secret title",
+                "source": "secret source",
+            },
+        )
+        for i, (app, owner) in enumerate(
+            [("app", "alice"), ("app", "bob"), ("foreign", "alice")]
+        )
+    ]
+    result = manager.run(
+        client, admin, "admin_list_memories", AdminInventory(owner="alice")
+    )
+    assert result["total"] == 1 and result["items"][0]["owner"] == "alice"
+    assert "secret" not in str(result)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AdminInventory(namespace_id="foreign")
+
+
+def test_retention_admin_operations_keep_application_and_initiator(workspace):
+    from evolve_runtime.admin import CollectionAction, Recovery
+
+    http, manager, client, alice = workspace
+    for op, body in [
+        ("mark_retention", {"policy_id": "p"}),
+        ("sweep_retention", {"policy_id": "p"}),
+        ("recover_retention_job", {"job_id": "j", "worker_stopped": True}),
+        (
+            "write_instance_memory_preferences",
+            {"enabled": False, "expected_revision": 0},
+        ),
+    ]:
+        assert http.post("/api/evolve/actions/" + op, json=body).status_code == 403
+    admin = Principal("operator", frozenset({"evolve:admin"}))
+    manager.run(client, admin, "mark_retention", CollectionAction(policy_id="review"))
+    client.retention.assert_called_with("n", agent_id="app")
+    client.retention.return_value.mark.assert_called_once_with(
+        "review", limit=1000, initiated_by="operator"
+    )
+    manager.run(
+        client,
+        admin,
+        "recover_retention_job",
+        Recovery(job_id="job", worker_stopped=False),
+    )
+    client.retention.return_value.recover_job.assert_called_once_with(
+        "job", worker_stopped=False
+    )
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "ask_evolve",
+        "edit_memory_metadata",
+        "add_memory_support",
+        "consolidate_memory_support",
+        "submit_memory_correction",
+    ],
+)
+def test_disabled_memory_blocks_assistance_and_writes(workspace, operation):
+    from altk_evolve.preferences import MemoryDisabled
+
+    _, manager, client, principal = workspace
+    with patch("evolve_runtime.admin.preferences") as preferences:
+        preferences.return_value.require_enabled.side_effect = MemoryDisabled(
+            "Memory is disabled"
+        )
+        with pytest.raises(MemoryDisabled):
+            manager.run(client, principal, operation, Mock(model_dump=lambda **_: {}))
+        preferences.return_value.require_enabled.assert_called_once()
+
+
+def test_scored_guidelines_expose_only_authorized_scores(workspace):
+    http, _, client, _ = workspace
+    client.search_entities_scored.return_value = [
+        SimpleNamespace(
+            entity=SimpleNamespace(
+                id=identity,
+                type="guideline",
+                content=user,
+                metadata={"user_id": user, "agent_id": "app"},
+            ),
+            similarity=0.8,
+        )
+        for identity, user in [("a", "alice"), ("b", "bob")]
+    ]
+    result = http.post(
+        "/api/evolve/actions/retrieve_guidelines",
+        json={"query": "help", "include_scores": True, "min_similarity": 0.7},
+    )
+    assert result.status_code == 200
+    assert result.json()["entity_scores"] == {"a": 0.8}
+    assert result.json()["entity_ids"] == ["a"]
+    client.search_entities.assert_not_called()
+    assert client.search_entities_scored.call_args.kwargs["min_similarity"] == 0.7
+    assert (
+        client.search_entities_scored.call_args.kwargs["filters"]["metadata.user_id"]
+        == "alice"
+    )
+    result = rpc(
+        http,
+        {},
+        "tools/call",
+        {
+            "name": "retrieve_guidelines",
+            "arguments": {"query": "help", "include_scores": True},
+        },
+    )
+    assert not result.get("isError")
+    assert (
+        http.post(
+            "/api/evolve/actions/retrieve_guidelines",
+            json={"query": "help", "min_similarity": 1.1},
+        ).status_code
+        == 422
+    )

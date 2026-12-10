@@ -257,6 +257,109 @@ def test_native_modes_publish_inspect_edit_and_withdraw(
                     ).status_code
                     == 400
                 )
+            admin_hdr = (
+                {}
+                if auth_mode == "Local"
+                else headers(auth, "admin", "evolve:read evolve:write evolve:admin")
+            )
+
+            def admin_action(name, body):
+                response = http.post(
+                    "/api/evolve/actions/" + name, headers=admin_hdr, json=body
+                )
+                assert response.status_code == 200, response.text
+                return response.json()
+
+            inventory = admin_action("admin_list_memories", {"owner": "alice"})
+            assert inventory["total"] == 1 and inventory["items"][0]["owner"] == "alice"
+            assert "derived test preference" not in str(inventory)
+            assert "content" not in inventory["items"][0]
+            if auth_mode == "OIDC":
+                assert action("admin_list_memories", {}).status_code == 403
+                assert (
+                    action(
+                        "write_instance_memory_preferences",
+                        {"enabled": False, "expected_revision": 0},
+                    ).status_code
+                    == 403
+                )
+            prefs = action(
+                "write_memory_preferences", {"enabled": False, "expected_revision": 0}
+            )
+            assert prefs.status_code == 200 and not prefs.json()["effective_enabled"]
+            disabled = rpc(
+                http,
+                hdr,
+                "tools/call",
+                {"name": "retrieve_user_facts", "arguments": {}},
+            )
+            assert json.loads(disabled["content"][0]["text"])["memory_disabled"] is True
+            assert action("list_memories", {}).json()[
+                "items"
+            ]  # inspection remains available
+            disabled_body = dict(body)
+            if history_mode == "managed":
+                disabled_body["request_id"] = "disabled-turn"
+                disabled_body["event_ids"] = ["disabled-event"]
+            else:
+                disabled_body["submission_id"] = "disabled-turn"
+                disabled_body["trajectory"] = {
+                    **body["trajectory"],
+                    "batch": {
+                        **body["trajectory"]["batch"],
+                        "batch_id": "disabled-event",
+                    },
+                }
+            disabled_save = http.post(path, headers=hdr, json=disabled_body)
+            if history_mode == "managed":
+                assert disabled_save.status_code == 202, disabled_save.text
+                assert disabled_save.json()["error_code"] == "memory_disabled"
+                assert disabled_save.json()["status"] == "cancelled"
+            else:
+                assert disabled_save.status_code == 409, disabled_save.text
+            assert (
+                action(
+                    "write_memory_preferences",
+                    {"enabled": True, "expected_revision": 0},
+                ).status_code
+                == 409
+            )
+            assert (
+                action(
+                    "write_memory_preferences",
+                    {"enabled": True, "expected_revision": 1},
+                ).status_code
+                == 200
+            )
+            admin_action(
+                "write_retention_policy",
+                {
+                    "policy_id": "review-test",
+                    "name": "Review",
+                    "policy": {
+                        "rules": [{"name": "age", "max_age_days": 0, "action": "flag"}]
+                    },
+                },
+            )
+            admin_action("mark_retention", {"policy_id": "review-test"})
+            assert isinstance(
+                admin_action("list_retention_candidates", {})["items"], list
+            )
+            admin_action("sweep_retention", {"policy_id": "review-test"})
+            admin_action(
+                "write_retention_policy",
+                {
+                    "policy_id": "review-test",
+                    "name": "Review edited",
+                    "enabled": False,
+                    "policy": {"rules": []},
+                },
+            )
+            assert any(
+                not p["enabled"]
+                for p in admin_action("list_retention_policies", {})["items"]
+            )
+            admin_action("delete_retention_policy", {"policy_id": "review-test"})
             evidence = action(
                 "inspect_memory_evidence", {"entity_id": entity_id}
             ).json()

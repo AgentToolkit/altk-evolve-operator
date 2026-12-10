@@ -49,7 +49,9 @@ services:
       - ./.local/inference.json:/local/inference.json:ro
       - ./.local/ca.crt:/local/ca.crt:ro
       - ./start.py:/start.py:ro
+      - ./supervise.py:/supervise.py:ro
     entrypoint: ["python", "/start.py"]
+    stop_grace_period: 120s
     read_only: true
     tmpfs:
       - /tmp

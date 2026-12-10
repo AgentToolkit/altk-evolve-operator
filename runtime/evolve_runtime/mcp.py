@@ -100,6 +100,21 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
 
             from .host import PersonalMemoryClient
 
+            if learning:
+                from .admin import preferences
+                from altk_evolve.preferences import MemoryDisabled
+
+                try:
+                    preferences(client).require_enabled(learning.scope(principal))
+                except MemoryDisabled:
+                    if name == "retrieve_user_facts":
+                        import json
+
+                        return json.dumps(
+                            {"text": "", "entity_ids": [], "memory_disabled": True}
+                        )
+                    raise ToolError("Memory is disabled") from None
+
             scoped = (
                 PersonalMemoryClient(client, learning.application_id)
                 if learning
@@ -142,12 +157,36 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
         )
 
     @server.tool()
-    async def retrieve_user_facts(query: str | None = None, limit: int = 5) -> str:
-        """Recall personal facts belonging only to the authenticated user."""
+    async def retrieve_user_facts(
+        query: str | None = None,
+        limit: int = 5,
+        include_scores: bool = False,
+        min_similarity: float | None = None,
+    ) -> str:
+        """Recall personal facts belonging only to the authenticated user.
+
+        Supply a task-specific query. include_scores returns cosine similarity,
+        not confidence; min_similarity rejects weaker matches with no fallback.
+        Scored options require a query. limit is a maximum, not a target count.
+        """
         if not 1 <= limit <= 100 or (query is not None and len(query) > 10_000):
             raise ToolError("limit must be 1 to 100 and query at most 10000 characters")
+        options = {}
+        if include_scores or min_similarity is not None:
+            import math
+
+            if not query or not query.strip():
+                raise ToolError("Scored retrieval requires a nonblank query")
+            if min_similarity is not None and (
+                not math.isfinite(min_similarity) or not -1 <= min_similarity <= 1
+            ):
+                raise ToolError("min_similarity must be finite and between -1 and 1")
+            options = {
+                "include_scores": include_scores,
+                "min_similarity": min_similarity,
+            }
         return await invoke(
-            "retrieve_user_facts", "evolve:read", query=query, limit=limit
+            "retrieve_user_facts", "evolve:read", query=query, limit=limit, **options
         )
 
     if learning is not None:
@@ -185,10 +224,12 @@ def build_mcp(*, namespace, verifier, pool, local_principal=None, learning=None)
                     profile_revision: int | None = None,
                     outcome: dict | None = None,
                     tools: list[dict] | None = None,
+                    conversation_url: str | None = None,
                 ) -> dict:
                     """Store conversation history in Evolve and accept durable learning. Reuse request_id for retries; event IDs and outcome are optional. Evolve derives evidence identity and never infers success."""
                     arguments = dict(
                         conversation_id=conversation_id,
+                        conversation_url=conversation_url,
                         request_id=request_id,
                         messages=messages,
                         event_ids=event_ids,

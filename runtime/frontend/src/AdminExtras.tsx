@@ -1,0 +1,532 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  Button,
+  Checkbox,
+  Modal,
+  Select,
+  SelectItem,
+  TextInput,
+  Toggle,
+} from "@carbon/react";
+import type { Api, Capabilities } from "./api";
+type Row = Record<string, any>;
+const date = (value: unknown) =>
+  value ? new Date(String(value)).toLocaleString() : "Not recorded";
+
+export function Preferences({
+  api,
+  capabilities,
+  admin = false,
+  onChange,
+}: {
+  api: Api;
+  capabilities: Capabilities;
+  admin?: boolean;
+  onChange?: (value: Row) => void;
+}) {
+  const [value, setValue] = useState<Row>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const notify = useRef(onChange);
+  notify.current = onChange;
+  const can = (op: string) => capabilities.operations.includes(op);
+  function accept(v: Row) {
+    setValue(v);
+    notify.current?.(v);
+  }
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const v = await api<Row>("/actions/read_memory_preferences", {});
+          if (active) {
+            accept(v);
+            setError("");
+          }
+          return;
+        } catch (e) {
+          if (attempt === 2) {
+            if (active) setError((e as Error).message);
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+        }
+      }
+    }
+    if (can("read_memory_preferences")) void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [api]);
+  async function change(enabled: boolean) {
+    if (!value) return;
+    setBusy(true);
+    setError("");
+    try {
+      accept(
+        await api<Row>(
+          `/actions/write_${admin ? "instance_" : ""}memory_preferences`,
+          {
+            enabled,
+            expected_revision:
+              value[admin ? "instance_revision" : "user_revision"],
+          },
+        ),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+      try {
+        accept(await api<Row>("/actions/read_memory_preferences", {}));
+      } catch {}
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!can("read_memory_preferences")) return null;
+  return (
+    <section
+      className={admin ? "admin-preferences" : "user-preferences"}
+      aria-label={
+        admin ? "Application memory preference" : "Personal memory preference"
+      }
+    >
+      <div className="memory-preference-row">
+        {value && (
+          <Toggle
+            id={admin ? "instance-memory" : "personal-memory"}
+            labelText={admin ? "Memory for this application" : "Memory for me"}
+            labelA="Off"
+            labelB="On"
+            toggled={
+              value ? value[admin ? "instance_enabled" : "user_enabled"] : false
+            }
+            disabled={
+              !value ||
+              busy ||
+              !can(
+                admin
+                  ? "write_instance_memory_preferences"
+                  : "write_memory_preferences",
+              ) ||
+              (!admin && !value.instance_enabled)
+            }
+            onToggle={(v) => void change(v)}
+          />
+        )}
+        <p role="status">
+          {!value
+            ? "Loading memory setting…"
+            : !admin && !value.instance_enabled
+              ? "Memory is off for this application."
+              : value[admin ? "instance_enabled" : "effective_enabled"]
+                ? "Agents can save and use memories."
+                : "Memory is off. You can still browse and delete stored memories."}
+        </p>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+export function AdminInventory({
+  api,
+  initialOwner = "",
+}: {
+  api: Api;
+  initialOwner?: string;
+}) {
+  const [searchedOwner, setSearchedOwner] = useState("");
+  const [owner, setOwner] = useState(initialOwner),
+    [state, setState] = useState(""),
+    [page, setPage] = useState<Row>(),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  async function load(cursor?: string) {
+    if (!owner.trim()) return;
+    setBusy(true);
+    setError("");
+    setPage(undefined);
+    setSearchedOwner(owner.trim());
+    try {
+      setPage(
+        await api<Row>("/actions/admin_list_memories", {
+          limit: 50,
+          owner: owner.trim(),
+          ...(state ? { state } : {}),
+          ...(cursor ? { cursor } : {}),
+        }),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (initialOwner) void load();
+  }, [api, initialOwner]);
+  return (
+    <section className="admin-extra">
+      <h2>Find a user</h2>
+      <p>
+        Check stored records for an exact user ID. Memory content and
+        conversations remain private.
+      </p>
+      <form
+        className="admin-filter"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load();
+        }}
+      >
+        <TextInput
+          id="inventory-owner"
+          labelText="User ID"
+          value={owner}
+          onChange={(e) => setOwner(e.target.value)}
+        />
+        <Select
+          id="inventory-state"
+          labelText="State"
+          value={state}
+          onChange={(e) => setState(e.target.value)}
+        >
+          <SelectItem value="" text="All states" />
+          {["verified", "pending", "unsupported", "flagged"].map((s) => (
+            <SelectItem key={s} value={s} text={s} />
+          ))}
+        </Select>
+        <Button type="submit" disabled={busy || !owner.trim()}>
+          Find user
+        </Button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {page && (
+        <>
+          <h3>Records for {searchedOwner}</h3>
+          <p className="admin-caption">
+            Personal memory settings and learning history are not available in
+            this view. For missing memories, ask the user to check their Memory
+            setting, then check the agent’s conversation-submission and learning
+            logs. For a wrong answer, open Ask Evolve from the conversation.
+          </p>
+          <p>
+            {page.total} memories{page.truncated ? " · Scan limit reached" : ""}
+          </p>
+          {page.total === 0 && (
+            <p>
+              No stored records match this user and state. This does not
+              establish whether memory is disabled or learning failed.
+            </p>
+          )}
+          <div className="table-scroll">
+            <table className="admin-inventory">
+              <thead>
+                <tr>
+                  <th>Reference</th>
+                  <th>User</th>
+                  <th>Type</th>
+                  <th>State</th>
+                  <th>Created</th>
+                  <th>Last recorded access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.items.map((r: Row) => (
+                  <tr key={r.id}>
+                    <td>{r.id}</td>
+                    <td>{r.owner || "Unassigned"}</td>
+                    <td>{r.type}</td>
+                    <td>{r.state}</td>
+                    <td title={r.created_at}>{date(r.created_at)}</td>
+                    <td title={r.last_accessed}>{date(r.last_accessed)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {page.next_cursor && (
+            <Button
+              disabled={busy}
+              kind="tertiary"
+              onClick={() => void load(page.next_cursor)}
+            >
+              Next page
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function PolicyEditor({
+  record,
+  api,
+  onClose,
+  onSaved,
+}: {
+  record: Row;
+  api: Api;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(record.name),
+    [enabled, setEnabled] = useState(record.enabled),
+    [rules, setRules] = useState<Row[]>(record.policy?.rules || []),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const update = (i: number, k: string, v: unknown) =>
+    setRules((old) => old.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
+  return (
+    <Modal
+      open
+      modalHeading={`Edit ${record.policy_id}`}
+      primaryButtonText="Save policy"
+      secondaryButtonText="Cancel"
+      primaryButtonDisabled={busy || !name.trim()}
+      onRequestClose={() => !busy && onClose()}
+      onRequestSubmit={async () => {
+        setBusy(true);
+        setError("");
+        try {
+          await api("/actions/write_retention_policy", {
+            policy_id: record.policy_id,
+            name,
+            enabled,
+            policy: { rules },
+          });
+          onSaved();
+          onClose();
+        } catch (e) {
+          setError((e as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <p>
+        Other applications may use this policy. Your changes affect their
+        scheduled runs too.
+      </p>
+      <TextInput
+        id="policy-edit-name"
+        labelText="Policy name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <Toggle
+        id="policy-enabled"
+        labelText="Policy enabled"
+        toggled={enabled}
+        onToggle={setEnabled}
+      />
+      {rules.map((r, i) => (
+        <fieldset className="admin-rule admin-policy-rule" key={i}>
+          <legend>Rule {i + 1}</legend>
+          <TextInput
+            id={`rule-${i}-name`}
+            labelText="Rule name"
+            value={r.name}
+            onChange={(e) => update(i, "name", e.target.value)}
+          />
+          <Select
+            id={`rule-${i}-type`}
+            labelText="Memory type"
+            value={r.entity_type || ""}
+            onChange={(e) => update(i, "entity_type", e.target.value || null)}
+          >
+            <SelectItem value="" text="All types" />
+            {["fact", "guideline", "trajectory"].map((t) => (
+              <SelectItem key={t} value={t} text={t} />
+            ))}
+          </Select>
+          <Select
+            id={`rule-${i}-action`}
+            labelText="Action"
+            value={r.action}
+            onChange={(e) => update(i, "action", e.target.value)}
+          >
+            <SelectItem value="flag" text="Flag for review" />
+            <SelectItem value="delete" text="Delete" />
+          </Select>
+          {[
+            ["max_age_days", "Older than (days)"],
+            ["max_unused_days", "Unused for (days)"],
+            ["min_source_deleted_days", "Days since source deletion"],
+          ].map(([k, l]) => (
+            <TextInput
+              key={k}
+              id={`${i}-${k}`}
+              labelText={l}
+              type="number"
+              min={0}
+              value={r[k] ?? ""}
+              onChange={(e) =>
+                update(
+                  i,
+                  k,
+                  e.target.value === "" ? null : Number(e.target.value),
+                )
+              }
+            />
+          ))}
+          <Checkbox
+            id={`source-${i}`}
+            labelText="Require confirmed source deletion"
+            checked={!!r.source_deleted}
+            onChange={(_, d) => update(i, "source_deleted", d.checked)}
+          />
+          <Checkbox
+            id={`cascade-${i}`}
+            labelText="Include derived memories"
+            checked={!!r.cascade_derived}
+            onChange={(_, d) => update(i, "cascade_derived", d.checked)}
+          />
+          <Select
+            id={`missing-${i}`}
+            labelText="When usage was never recorded"
+            value={r.on_missing_access_signal || "skip"}
+            onChange={(e) =>
+              update(i, "on_missing_access_signal", e.target.value)
+            }
+          >
+            {["skip", "flag", "delete"].map((v) => (
+              <SelectItem key={v} value={v} text={v} />
+            ))}
+          </Select>
+          <Button
+            kind="danger--ghost"
+            onClick={() => setRules((old) => old.filter((_, n) => n !== i))}
+          >
+            Remove rule {i + 1}
+          </Button>
+        </fieldset>
+      ))}
+      <Button
+        kind="tertiary"
+        onClick={() =>
+          setRules((old) => [
+            ...old,
+            {
+              name: `rule-${old.length + 1}`,
+              action: "flag",
+              max_age_days: 90,
+            },
+          ])
+        }
+      >
+        Add rule
+      </Button>
+      {error && <p role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+export function ProfileEditor({
+  record,
+  api,
+  onClose,
+  onSaved,
+}: {
+  record: Row;
+  api: Api;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [processors, setProcessors] = useState<Row[]>(
+      (record.definition || record.manifest)?.processors || [],
+    ),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  return (
+    <Modal
+      open
+      modalHeading={`Edit ${record.profile_id}`}
+      primaryButtonText="Save revision"
+      secondaryButtonText="Cancel"
+      primaryButtonDisabled={busy || !processors.length}
+      onRequestClose={() => !busy && onClose()}
+      onRequestSubmit={async () => {
+        setBusy(true);
+        setError("");
+        try {
+          await api("/actions/write_processing_profile", {
+            profile_id: record.profile_id,
+            expected_revision: record.revision,
+            definition: {
+              schema_version: 1,
+              processors: processors.map((p) => ({
+                id: p.id,
+                plugin: p.plugin,
+                config: p.config || {},
+              })),
+            },
+          });
+          onSaved();
+          onClose();
+        } catch (e) {
+          setError((e as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <p>
+        New learning uses this revision. Accepted jobs keep their original
+        processing plan.
+      </p>
+      {processors.map((p, i) => (
+        <fieldset className="admin-rule" key={i}>
+          <legend>{p.id}</legend>
+          <p>{p.plugin}</p>
+          <TextInput
+            id={`model-${i}`}
+            labelText="Model (blank uses configured provider default)"
+            value={p.config?.model || p.config?.guidelines_model || ""}
+            onChange={(e) =>
+              setProcessors((old) =>
+                old.map((v, n) => {
+                  if (n !== i) return v;
+                  const config = { ...v.config };
+                  const k =
+                    "guidelines_model" in config ? "guidelines_model" : "model";
+                  if (e.target.value) config[k] = e.target.value;
+                  else delete config[k];
+                  return { ...v, config };
+                }),
+              )
+            }
+          />
+          <Button
+            kind="danger--ghost"
+            onClick={() =>
+              setProcessors((old) => old.filter((_, n) => n !== i))
+            }
+          >
+            Remove {p.id}
+          </Button>
+        </fieldset>
+      ))}
+      {["facts", "guidelines"].map((kind) => (
+        <Button
+          key={kind}
+          kind="tertiary"
+          disabled={processors.some((p) => p.id === kind)}
+          onClick={() =>
+            setProcessors((old) => [
+              ...old,
+              { id: kind, plugin: `evolve.${kind}`, config: {} },
+            ])
+          }
+        >
+          Add {kind}
+        </Button>
+      ))}
+      {error && <p role="alert">{error}</p>}
+    </Modal>
+  );
+}

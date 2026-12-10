@@ -54,7 +54,10 @@ EVOLVE_SOURCE=/absolute/path/to/altk-evolve EVOLVE_ALLOW_DIRTY=1 \
 
 Or provide a prebuilt compatible runtime with `EVOLVE_RUNTIME_IMAGE=your-image`.
 Set `EVOLVE_LOCAL_PORT` to change the host port and `COMPOSE_PROJECT_NAME` to
-isolate a separate instance. Use the same project name for subsequent commands:
+isolate a separate instance. The launcher saves these nonsecret choices, including the container UID/GID, in
+`examples/local/.env`. Subsequent Compose commands reuse them without shell
+exports. A conflicting project name is rejected; use a separate copy of the
+local example for a separate instance. You can inspect or restart this instance:
 
 ```sh
 docker compose -f examples/local/compose.yaml ps
@@ -75,3 +78,19 @@ Optional protection plugins filter derived memory writes and model egress when
 enabled. They do not anonymize the managed history archive or temporary learning
 input. Configure database access and history retention for the original content
 you submit; enabling a detector is not a promise that all stored data is redacted.
+
+## Recovery behavior
+
+The local launcher supervises `/livez`, not `/readyz`. If a scheduler or database
+connection fails permanently (including after laptop sleep), it drains the child
+runtime and exits so Compose can replace it. Temporary request-capacity pressure
+does not trigger a restart. Compose's healthcheck alone would only mark an
+unhealthy container; it does not perform replacement.
+
+`prepare.py` preserves an existing local owner and runtime configuration. The
+optional `--user` argument selects the owner on first setup; it cannot silently
+switch an existing database to another user. Missing matching credentials and
+expired database certificates stop setup with an explanation rather than silently
+creating a new password or identity. Keep the generated configuration with its
+volume. The completion file is written last so an interrupted initial preparation
+can be rerun.
