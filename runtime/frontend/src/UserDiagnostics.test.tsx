@@ -10,6 +10,13 @@ const detail = {
   jobs: [{ job_id: "request-1", status: "failed", accepted_at: "2026-12-08T10:00:00Z", conversation_id: "conversation-7", result_count: 2, result_status: "pending_evidence", present_result_count: 1, missing_result_count: 1 }],
 };
 describe("user memory support", () => {
+  it("opens the conversation selected from the learning timeline", async () => {
+    const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [] } : detail);
+    render(<UserDiagnostics api={api as Api} initialOwner="account-42" initialConversation="conversation-7" />);
+    await screen.findByRole("region", { name: "Evidence checkpoints" });
+    expect(api).toHaveBeenCalledWith("/actions/admin_read_user_diagnostics", { user_id: "account-42", conversation_id: "conversation-7", limit: 20 }, expect.any(AbortSignal));
+  });
+
   it("explains missing historical results without attributing them to current settings", async () => {
     const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [] } : {
       ...detail, preferences: { instance_enabled: false, user_enabled: false, effective_enabled: false },

@@ -76,6 +76,27 @@ external evidence. Learned content edits always re-enter evidence validation.
 Records without application identity are not silently adopted into an application.
 Legacy `/manage/*` writes remain closed; use the scoped named operations.
 
+## Learning status
+
+The admin-only `admin_learning_status` operation backs the Status timeline. It
+aggregates the full tenant/namespace/application scope in a read-only database
+snapshot, with bounded paginated request details. It never reads conversation
+payloads or exposes arbitrary error text. `hours: 24` shows the current UTC hour
+and previous 23 hours; `hours: 168` shows today and the previous six UTC days.
+The current bucket is partial. Counts are requests by recorded terminal outcome,
+not numbers of newly created or corrected memories. `result_count` is the number
+of distinct memory references recorded for that request.
+
+`bucket_start` selects a returned period, `state` selects a request status, or
+`error_code` opens a safe problem group. These selectors are mutually exclusive.
+Active states include all currently pending work, even if accepted before the
+chart window. Terminal-state details stay within the selected window. Current
+waiting age includes queued requests and requests awaiting retry, measured from
+acceptance. Expired leases are reported as requiring worker-recovery inspection,
+not proof that a particular dependency is down. Missing history is reported as
+unavailable, never as evidence of healthy zero activity. Counts reflect retained
+receipts; this projection is not a replacement for long-term telemetry storage.
+
 ## Sources and lifecycle
 
 An optional runtime `sources_secret` points to a JSON array of

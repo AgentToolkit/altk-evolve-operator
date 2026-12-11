@@ -1,8 +1,12 @@
 """Administrative projections. Tenant and application always come from the host."""
 
+from datetime import datetime
+from typing import Literal
+
 from fastapi import HTTPException
-from pydantic import Field
-from .management import Input, Inventory, PolicyID, RetentionJob, Operation
+from pydantic import Field, model_validator
+
+from .management import Input, Inventory, Operation, PolicyID, RetentionJob
 
 
 class AdminInventory(Inventory):
@@ -24,6 +28,51 @@ class UserDiagnostics(Input):
     limit: int = Field(default=20, ge=1, le=100)
 
 
+class LearningStatus(Input):
+    hours: Literal[24, 168] = 168
+    bucket_start: datetime | None = None
+    state: (
+        Literal[
+            "queued",
+            "running",
+            "retry_wait",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "expired",
+        ]
+        | None
+    ) = None
+    error_code: (
+        Literal[
+            "memory_disabled",
+            "transient_failure",
+            "processing_failed",
+            "attempts_exhausted",
+            "input_expired",
+            "unclassified",
+        ]
+        | None
+    ) = None
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        if (
+            sum(
+                value is not None
+                for value in (self.bucket_start, self.state, self.error_code)
+            )
+            > 1
+        ):
+            raise ValueError("Choose one bucket, state, or error code")
+        if self.bucket_start is not None:
+            if self.bucket_start.tzinfo is None:
+                raise ValueError("bucket_start must include a timezone")
+        return self
+
+
 class PreferencePut(Input):
     enabled: bool
     expected_revision: int = Field(ge=0)
@@ -38,6 +87,12 @@ class CollectionAction(PolicyID):
 
 
 OPERATIONS = [
+    Operation(
+        "admin_learning_status",
+        LearningStatus,
+        "evolve:admin",
+        "Read application learning request outcomes and current queue counts, without content.",
+    ),
     Operation(
         "admin_list_users",
         UserLookup,
@@ -114,6 +169,10 @@ def preferences(client):
 
 
 def run(client, scope, name, body):
+    if name == "admin_learning_status":
+        from .learning_status import read_status
+
+        return read_status(client, scope, body)
     if name in {"admin_list_users", "admin_read_user_diagnostics"}:
         from .user_diagnostics import list_users, read_user
 

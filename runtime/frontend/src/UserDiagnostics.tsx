@@ -42,7 +42,12 @@ type Diagnosis = {
   truncated?: boolean;
 };
 const when = (value?: string) =>
-  value ? new Date(value).toLocaleString() : "Not recorded";
+  value
+    ? new Date(value).toLocaleString(undefined, {
+        timeZone: "UTC",
+        timeZoneName: "short",
+      })
+    : "Not recorded";
 const outcome = (job: Processing) => {
   if (job.status === "succeeded" || job.status === "completed")
     return job.result_count == null
@@ -147,10 +152,12 @@ function lookupQuery(value: string): string {
 export function UserDiagnostics({
   api,
   initialOwner = "",
+  initialConversation = "",
   onConfigure,
 }: {
   api: Api;
   initialOwner?: string;
+  initialConversation?: string;
   onConfigure?: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -159,7 +166,7 @@ export function UserDiagnostics({
   const [listError, setListError] = useState("");
   const [listBusy, setListBusy] = useState(true);
   const [selected, setSelected] = useState(initialOwner);
-  const [conversation, setConversation] = useState("");
+  const [conversation, setConversation] = useState(initialConversation);
   const historyScope = `${selected}:${conversation}`;
   const [historyWindow, setHistoryWindow] = useState({ scope: "", limit: 20 });
   const historyLimit =

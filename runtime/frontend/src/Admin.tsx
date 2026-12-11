@@ -22,6 +22,7 @@ import { AdminStatus } from "./AdminStatus";
 
 type Row = Record<string, any>;
 const sections = [
+  ["admin_learning_status", "Learning activity"],
   ["admin_list_memories", "Stored memories"],
   ["list_processing_profiles", "Processing profiles"],
   ["protection_status", "Protections"],
@@ -45,6 +46,7 @@ export const hasAdminPanel = (caps: Capabilities) =>
     "retention_audit",
     "admin_list_memories",
     "admin_list_users",
+    "admin_learning_status",
     "admin_read_user_diagnostics",
     "write_instance_memory_preferences",
   ].some((op) => caps.operations.includes(op));
@@ -419,6 +421,7 @@ export function Admin({
   const [collection, setCollection] = useState<Row | null>(null);
   const [data, setData] = useState<Record<string, Row>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [selectedConversation, setSelectedConversation] = useState("");
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -852,8 +855,9 @@ export function Admin({
               data={data}
               errors={errors}
               loading={loading}
-              onHelp={(owner = "") => {
+              onHelp={(owner = "", conversation = "") => {
                 setSelectedOwner(owner);
+                setSelectedConversation(conversation);
                 setPanel(1);
               }}
               onHistory={() => {
@@ -869,6 +873,7 @@ export function Admin({
                 <UserDiagnostics
                   api={api}
                   initialOwner={selectedOwner}
+                  initialConversation={selectedConversation}
                   onConfigure={() => {
                     setPanel(0);
                   }}

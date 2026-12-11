@@ -138,7 +138,7 @@ describe("administration integration", () => {
       "true",
     );
     expect(await screen.findByText(/memory reported/)).toHaveTextContent(
-      "1 memory reported",
+      "1 saved memory reported",
     );
     fireEvent.click(screen.getByRole("tab", { name: "Help a user" }));
     expect(screen.getByRole("button", { name: "Find user" })).toBeDisabled();
