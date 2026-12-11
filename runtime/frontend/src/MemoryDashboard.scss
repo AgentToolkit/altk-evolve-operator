@@ -1,0 +1,249 @@
+@use "@carbon/react/scss/theme" as theme;
+.memory-dashboard {
+  padding: 1.5rem 2rem 2rem;
+}
+.memory-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.memory-metrics > div {
+  background: theme.$layer-02;
+  border: 1px solid theme.$border-subtle-01;
+  padding: 1.25rem 1.5rem;
+}
+.memory-metrics span {
+  display: block;
+  color: theme.$text-secondary;
+  font-size: 0.875rem;
+  margin-bottom: 0.75rem;
+}
+.memory-metrics strong {
+  font-size: 2.25rem;
+  font-weight: 400;
+  line-height: 1.2;
+}
+.memory-graphs {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(15rem, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.memory-trend,
+.memory-composition {
+  background: theme.$layer-02;
+  border: 1px solid theme.$border-subtle-01;
+  padding: 1.5rem;
+  min-width: 0;
+}
+.memory-dashboard h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+.memory-dashboard p {
+  font-size: 0.875rem;
+  color: theme.$text-secondary;
+  line-height: 1.5;
+}
+.memory-chart-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: start;
+}
+.memory-chart-heading .cds--form-item {
+  flex: none;
+  min-width: 9rem;
+}
+.memory-chart-heading .cds--label {
+  display: none;
+}
+.memory-bar-chart {
+  display: flex;
+  gap: 1rem;
+  height: 170px;
+  margin-top: 2rem;
+}
+.memory-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: theme.$text-secondary;
+  min-width: 1rem;
+}
+.memory-bars {
+  display: flex;
+  align-items: end;
+  flex: 1;
+  gap: 1%;
+  border-block: 1px solid theme.$border-subtle-01;
+  background: linear-gradient(
+    to bottom,
+    transparent 49.5%,
+    theme.$border-subtle-01 50%,
+    transparent 50.5%
+  );
+}
+.memory-bar-slot {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  min-width: 0;
+}
+.memory-bar-slot > div {
+  background: theme.$link-primary;
+  width: 100%;
+  max-width: 5rem;
+  position: relative;
+}
+.memory-bar-slot > div:focus-visible {
+  outline: 2px solid theme.$focus;
+  outline-offset: 3px;
+}
+.memory-bar-slot span {
+  position: absolute;
+  top: -1.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.75rem;
+  color: theme.$text-primary;
+}
+.memory-chart-dates {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: theme.$text-secondary;
+  margin: 0.75rem 0 0 2rem;
+  gap: 0.5rem;
+}
+.memory-type {
+  margin-top: 1.5rem;
+}
+.memory-type > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.875rem;
+  margin-bottom: 0.5rem;
+}
+.memory-type-track {
+  height: 6px;
+  background: theme.$layer-accent-01;
+}
+.memory-type-track span {
+  display: block;
+  height: 100%;
+  background: theme.$link-primary;
+}
+.memory-users {
+  border: 1px solid theme.$border-subtle-01;
+  background: theme.$layer-02;
+}
+.memory-users-heading {
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.memory-users-heading form {
+  display: flex;
+  align-items: start;
+  min-width: 20rem;
+}
+.memory-users-heading form .cds--form-item {
+  flex: 1;
+}
+.memory-users-scroll {
+  overflow-x: auto;
+}
+.memory-users .cds--data-table {
+  min-width: 32rem;
+}
+.memory-users .cds--data-table th:first-child {
+  width: 3rem;
+}
+.memory-users .cds--data-table th:nth-child(n + 3),
+.memory-users .cds--data-table td:nth-child(n + 3) {
+  text-align: right;
+}
+.memory-table-footer {
+  padding: 0.75rem 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.875rem;
+}
+.memory-table-note {
+  padding: 1rem 1.5rem;
+}
+.user-diagnostics-embedded {
+  padding: 0.5rem 0 1rem;
+}
+.user-diagnostics-embedded .user-diagnostics-change-account {
+  display: none !important;
+}
+.user-diagnostics-embedded .user-diagnostics-results {
+  padding: 0;
+  max-width: none;
+}
+.user-diagnostics-embedded .user-diagnostics-settings {
+  margin-block: 1rem;
+}
+.user-diagnostics-embedded .user-diagnostics-heading {
+  border-bottom: 1px solid theme.$border-subtle-01;
+  margin-bottom: 1rem;
+}
+.user-diagnostics-embedded .user-diagnostics-heading h3 {
+  margin: 1rem 0;
+}
+@media (max-width: 800px) {
+  .memory-graphs {
+    grid-template-columns: 1fr;
+  }
+  .memory-dashboard {
+    padding: 1rem;
+  }
+  .memory-metrics {
+    gap: 0.5rem;
+  }
+  .memory-metrics > div {
+    padding: 1rem 0.75rem;
+  }
+  .memory-metrics strong {
+    font-size: 1.75rem;
+  }
+  .memory-users-heading form {
+    min-width: 0;
+    width: 100%;
+  }
+  .memory-trend,
+  .memory-composition {
+    padding: 1rem;
+  }
+  .memory-chart-dates span:nth-child(2) {
+    display: none;
+  }
+}
+.memory-users .cds--parent-row {
+  cursor: pointer;
+}
+.memory-users .cds--parent-row:hover td {
+  background: theme.$layer-hover-01;
+}
+.memory-users .cds--table-expand__svg {fill:theme.$icon-primary;}
+.memory-users .cds--table-expand {width:3rem;}
+.memory-users .cds--data-table thead th:nth-child(n+3) .cds--table-header-label {text-align:right;display:block;}
+.user-diagnostics-embedded .user-diagnostics-settings {float:left;min-width:45%;margin-right:2rem;}
+.user-diagnostics-embedded .user-memory-activity {min-height:7rem;border-top:0;padding:1rem 0;}
+.user-diagnostics-embedded .user-diagnostics-disclosure {clear:both;}
+@media(max-width:800px){.user-diagnostics-embedded .user-diagnostics-settings {float:none;margin-right:0;}}
+.memory-users .cds--table-expand__button {width:2rem; height:2rem; padding:.5rem; margin-inline-start:-.5rem;}
+.memory-users .cds--table-expand__svg {flex-shrink:0;}
+.user-diagnostics-embedded .user-diagnostics-next {clear:both;}

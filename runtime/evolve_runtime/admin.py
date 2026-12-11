@@ -1,6 +1,7 @@
 """Administrative projections. Tenant and application always come from the host."""
 
-from datetime import datetime
+from collections import Counter
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import HTTPException
@@ -235,6 +236,21 @@ def run(client, scope, name, body):
             total=len(matches),
             next_cursor=_encode_cursor(end) if end < len(matches) else None,
             truncated=len(rows) == 100000,
+            summary={
+                "by_type": dict(Counter(row["type"] for row in matches)),
+                "by_state": dict(Counter(row["state"] for row in matches)),
+                "created_by_day": dict(
+                    sorted(
+                        Counter(
+                            datetime.fromisoformat(row["created_at"])
+                            .astimezone(timezone.utc)
+                            .date()
+                            .isoformat()
+                            for row in matches
+                        ).items()
+                    )
+                ),
+            },
         )
     service = client.retention(ns, agent_id=app)
     if name == "list_retention_candidates":

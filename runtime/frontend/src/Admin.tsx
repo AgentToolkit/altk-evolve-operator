@@ -17,7 +17,7 @@ import { ApiError, type Api, type Capabilities } from "./api";
 import { AdminInventory, PolicyEditor, ProfileEditor } from "./AdminExtras";
 
 import { RetentionWorkspace } from "./RetentionWorkspace";
-import { UserDiagnostics } from "./UserDiagnostics";
+import { MemoryDashboard } from "./MemoryDashboard";
 import { AdminStatus } from "./AdminStatus";
 
 type Row = Record<string, any>;
@@ -870,14 +870,12 @@ export function Admin({
             {panel === 1 &&
               !loading &&
               (can("admin_list_users") && can("admin_read_user_diagnostics") ? (
-                <UserDiagnostics
-                  inventory={data.admin_list_memories ? {total: data.admin_list_memories.total, truncated: data.admin_list_memories.truncated} : undefined}
+                <MemoryDashboard
                   api={api}
+                  inventory={data.admin_list_memories}
                   initialOwner={selectedOwner}
                   initialConversation={selectedConversation}
-                  onConfigure={() => {
-                    setPanel(0);
-                  }}
+                  onConfigure={() => setPanel(0)}
                 />
               ) : (
                 <AdminInventory api={api} initialOwner={selectedOwner} />

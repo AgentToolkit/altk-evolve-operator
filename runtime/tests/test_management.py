@@ -349,6 +349,13 @@ def test_admin_inventory_redacts_content_and_rejects_foreign_scope(workspace):
     )
     assert result["total"] == 1 and result["items"][0]["owner"] == "alice"
     assert "secret" not in str(result)
+    assert result["summary"]["by_type"] == {"fact": 1}
+    assert result["summary"]["by_state"] == {"verified": 1}
+    assert sum(result["summary"]["created_by_day"].values()) == 1
+    whole = manager.run(client, admin, "admin_list_memories", AdminInventory(limit=1))
+    assert len(whole["items"]) == 1
+    assert whole["summary"]["by_type"] == {"fact": 2}
+
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):

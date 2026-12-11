@@ -156,14 +156,16 @@ export function UserDiagnostics({
   initialConversation = "",
   onConfigure,
   inventory,
+  embedded = false,
 }: {
   api: Api;
+  embedded?: boolean;
   inventory?: { total: number; truncated?: boolean };
   initialOwner?: string;
   initialConversation?: string;
   onConfigure?: () => void;
 }) {
-  const [checking, setChecking] = useState(Boolean(initialOwner || initialConversation));
+  const [checking, setChecking] = useState(Boolean(initialConversation || (!embedded && initialOwner)));
   const [accountTotal, setAccountTotal] = useState<number>();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState({ query: "", cursor: "", revision: 0 });
@@ -188,6 +190,7 @@ export function UserDiagnostics({
     setSelected(initialOwner);
   }, [initialOwner]);
   useEffect(() => {
+    if (embedded) return;
     const controller = new AbortController();
     setListBusy(true);
     setListError("");
@@ -223,7 +226,7 @@ export function UserDiagnostics({
         if (!controller.signal.aborted) setListBusy(false);
       });
     return () => controller.abort();
-  }, [api, search]);
+  }, [api, search, embedded]);
   useEffect(() => {
     const controller = new AbortController();
     setDiagnosis(undefined);
@@ -346,10 +349,10 @@ export function UserDiagnostics({
   }, [selected]);
   return (
     <section
-      className={`user-diagnostics${selected ? " user-diagnostics-selected" : ""}`}
+      className={`user-diagnostics${selected ? " user-diagnostics-selected" : ""}${embedded ? " user-diagnostics-embedded" : ""}`}
       aria-label="Memory dashboard"
     >
-      <Grid className="user-diagnostics-lookup">
+      {!embedded && <Grid className="user-diagnostics-lookup">
         <Column sm={4} md={8} lg={16}>
           <h2>Memories</h2>
           <p>
@@ -400,9 +403,9 @@ export function UserDiagnostics({
             </Button>
           </form>
         </Column>
-      </Grid>
+      </Grid>}
       <Grid className="user-diagnostics-results">
-        <Column sm={4} md={3} lg={5} className="user-diagnostics-directory">
+        {!embedded && <Column sm={4} md={3} lg={5} className="user-diagnostics-directory">
           <h3>Known accounts</h3>
           {listBusy && <p role="status">Loading accounts…</p>}
           {listError && (
@@ -492,8 +495,8 @@ export function UserDiagnostics({
               )}
             </>
           )}
-        </Column>
-        <Column sm={4} md={5} lg={11}>
+        </Column>}
+        <Column sm={4} md={embedded ? 8 : 5} lg={embedded ? 16 : 11}>
           {!selected ? (
             <div className="user-diagnostics-empty">
               <h3>Memory by user</h3>
