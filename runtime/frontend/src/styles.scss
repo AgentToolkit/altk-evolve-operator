@@ -501,7 +501,7 @@ figcaption {
 }
 .workbench th {
   padding: 12px;
-  background: var(--cds-layer-02);
+  background: theme.$layer-02;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -523,7 +523,7 @@ figcaption {
 .workbench .pane-heading {
   margin-inline: -20px;
   padding: 12px 20px;
-  background: var(--cds-layer-02);
+  background: theme.$layer-02;
 }
 .workbench .pagination {
   margin: 0;
@@ -841,7 +841,10 @@ figcaption {
   margin: 0;
 }
 .source-message-user {
-  background: theme.$layer-01;
+  // The transcript sits on layer-01; use the next surface for a visible bubble.
+  background: theme.$layer-02;
+  color: theme.$text-primary;
+  border: 1px solid theme.$border-subtle-01;
   padding: 12px 16px;
   border-radius: 8px;
 }
