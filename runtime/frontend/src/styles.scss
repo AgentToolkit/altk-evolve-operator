@@ -1386,3 +1386,9 @@ figcaption {
     padding-top: 1rem;
   }
 }
+
+.back-to-memories { display: none; }
+@media (max-width: 1055px) {
+  .workbench .pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .back-to-memories { display: inline-flex; }
+}

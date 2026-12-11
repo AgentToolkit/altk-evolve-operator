@@ -16,6 +16,7 @@ export function LearningActivity({ api }: { api: Api }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [next, setNext] = useState<string | null>(null);
+  const root = useRef<HTMLElement>(null);
   const request = useRef<AbortController | null>(null);
   const version = useRef(0);
   useEffect(
@@ -49,6 +50,18 @@ export function LearningActivity({ api }: { api: Api }) {
       if (current === version.current) setBusy(false);
     }
   }
+  useEffect(() => { void load(); }, [api]);
+  useEffect(() => {
+    if (selected) root.current?.querySelector<HTMLElement>('[aria-label="Learning job details"]')?.focus();
+  }, [selected]);
+  function backToActivity() {
+    const id = selected?.job_id;
+    setSelected(null);
+    requestAnimationFrame(() => {
+      const button = [...(root.current?.querySelectorAll<HTMLButtonElement>('[data-job-id]') || [])].find(el => el.dataset.jobId === id);
+      button?.focus();
+    });
+  }
   async function inspect(id: string) {
     request.current?.abort();
     const controller = new AbortController();
@@ -71,7 +84,7 @@ export function LearningActivity({ api }: { api: Api }) {
     }
   }
   return (
-    <section className="activity" aria-label="Recent learning activity">
+    <section ref={root} className="activity" aria-label="Recent learning activity">
       <h2>Recent learning activity</h2>
       <p>
         Check accepted learning jobs, including clarification submissions whose
@@ -87,12 +100,13 @@ export function LearningActivity({ api }: { api: Api }) {
         </p>
       )}
       {jobs?.length === 0 && <p>No learning jobs are available.</p>}
-      {jobs?.map((job) => (
+      {!selected && jobs?.map((job) => (
         <div className="record" key={job.job_id}>
           <Button
             kind="ghost"
             size="sm"
             disabled={busy}
+            data-job-id={job.job_id}
             onClick={() => inspect(job.job_id)}
           >
             {job.job_id}
@@ -105,7 +119,7 @@ export function LearningActivity({ api }: { api: Api }) {
           </p>
         </div>
       ))}
-      {next && (
+      {!selected && next && (
         <Button
           kind="ghost"
           size="sm"
@@ -116,7 +130,8 @@ export function LearningActivity({ api }: { api: Api }) {
         </Button>
       )}
       {selected && (
-        <section aria-label="Learning job details">
+        <section aria-label="Learning job details" tabIndex={-1}>
+          <Button kind="ghost" size="sm" onClick={backToActivity}>Back to activity</Button>
           <h3>{selected.job_id}</h3>
           <p>Status: {selected.status.replaceAll("_", " ")}</p>
           {selected.batch?.conversation_id && (

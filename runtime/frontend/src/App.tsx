@@ -96,6 +96,19 @@ export function MemoryWorkspace({
   const [deleteError, setDeleteError] = useState("");
   const [deleteNotice, setDeleteNotice] = useState("");
   const split = useRef<HTMLDivElement>(null);
+  const inspector = useRef<HTMLElement>(null);
+  function selectMemory(id: string) {
+    setSelected(id);
+    if (window.matchMedia("(max-width: 1055px)").matches) {
+      requestAnimationFrame(() => {
+        inspector.current?.focus({ preventScroll: true });
+        inspector.current?.scrollIntoView({ block: "start" });
+      });
+    }
+  }
+  function backToMemories() {
+    split.current?.querySelector<HTMLButtonElement>('tr[data-selected="true"] button')?.focus();
+  }
   async function deleteMemory() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
@@ -329,7 +342,7 @@ export function MemoryWorkspace({
                 </thead>
                 <tbody>
                   {visible.map((item) => (
-                    <tr key={item.id} className="memory-list-row" data-selected={active === item.id} onClick={() => setSelected(item.id)}>
+                    <tr key={item.id} className="memory-list-row" data-selected={active === item.id} onClick={() => selectMemory(item.id)}>
                       <td>
                         <button
                           className="memory-row"
@@ -445,9 +458,10 @@ export function MemoryWorkspace({
                 e.currentTarget.releasePointerCapture(e.pointerId)
               }
             />
-            <aside className="inspector" aria-label="Memory inspector">
+            <aside ref={inspector} className="inspector" aria-label="Memory inspector" tabIndex={-1}>
               <div className="pane-heading">
                 {recordOpen ? "Memory record" : "Selected memory"}
+                <Button className="back-to-memories" kind="ghost" size="sm" onClick={backToMemories}>Back to memories</Button>
               </div>
               {detailError ? (
                 <div>

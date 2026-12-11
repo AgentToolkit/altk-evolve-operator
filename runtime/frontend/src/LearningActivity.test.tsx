@@ -16,12 +16,13 @@ it("recovers actual job details from the read-only activity list", async () => {
         },
   ) as Api;
   render(<LearningActivity api={api} />);
-  expect(api).not.toHaveBeenCalled();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Refresh learning activity" }),
-  );
+
   fireEvent.click(await screen.findByRole("button", { name: "job-recovered" }));
   expect(await screen.findByText("new-memory")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "job-recovered" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Learning job details" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Back to activity" }));
+  expect(await screen.findByRole("button", { name: "job-recovered" })).toBeVisible();
   expect(api).toHaveBeenCalledWith(
     "/learning-jobs/job-recovered",
     undefined,
