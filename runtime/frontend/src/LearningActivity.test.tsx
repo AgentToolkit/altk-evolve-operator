@@ -17,7 +17,8 @@ it("recovers actual job details from the read-only activity list", async () => {
   ) as Api;
   render(<LearningActivity api={api} />);
 
-  fireEvent.click(await screen.findByRole("button", { name: "job-recovered" }));
+  await screen.findByRole("button", { name: "job-recovered" });
+  fireEvent.click(screen.getByText("running", { exact: true }));
   expect(await screen.findByText("new-memory")).toBeVisible();
   expect(screen.queryByRole("button", { name: "job-recovered" })).not.toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Learning job details" })).toHaveFocus();

@@ -1392,3 +1392,6 @@ figcaption {
   .workbench .pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .back-to-memories { display: inline-flex; }
 }
+
+.activity-job { cursor: pointer; }
+.activity-job:hover { background: theme.$layer-hover-01; }

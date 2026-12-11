@@ -101,13 +101,12 @@ export function LearningActivity({ api }: { api: Api }) {
       )}
       {jobs?.length === 0 && <p>No learning jobs are available.</p>}
       {!selected && jobs?.map((job) => (
-        <div className="record" key={job.job_id}>
+        <div className="record activity-job" key={job.job_id} onClick={() => { if (!busy) void inspect(job.job_id); }}>
           <Button
             kind="ghost"
             size="sm"
             disabled={busy}
             data-job-id={job.job_id}
-            onClick={() => inspect(job.job_id)}
           >
             {job.job_id}
           </Button>
