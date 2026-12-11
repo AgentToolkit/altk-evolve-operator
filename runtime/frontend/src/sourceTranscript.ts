@@ -27,10 +27,26 @@ export function transcriptRows(group: SourceGroup, batches: Batch[]) {
     const position = batch?.events.findIndex(e => e.id === quote.event_id && typeof e.message.content === "string" && e.message.content.includes(quote.quote)) ?? -1;
     return { ...quote, position, role: position >= 0 ? batch!.events[position].message.role : undefined };
   });
-  // Only claim chronological order when every excerpt resolves to this revision.
-  const ordered = rows.every(r => r.position >= 0);
-  if (ordered) rows.sort((a, b) => a.position - b.position);
-  return rows.map((row, i) => ({ ...row, gap: ordered && i > 0 && row.position > rows[i - 1].position + 1 }));
+  // Never borrow context from another revision or attach speakers to unverified text.
+  if (!batch || rows.some(r => r.position < 0)) {
+    return rows.map(row => ({ ...row, gap: false, evidence: true }));
+  }
+  const selected = new Map<number, (typeof rows)[number] & { evidence: boolean }>();
+  for (const row of rows) {
+    selected.set(row.position, { ...row, quote: batch.events[row.position].message.content as string, evidence: true });
+    // One neighboring human-facing turn in each direction is enough context.
+    // Tool/system messages remain omitted, with visible gaps in the transcript.
+    for (const direction of [-1, 1]) {
+      for (let i = row.position + direction; i >= 0 && i < batch.events.length; i += direction) {
+        const event = batch.events[i];
+        if (!['user', 'assistant'].includes(event.message.role) || typeof event.message.content !== 'string' || !event.message.content.trim()) continue;
+        if (!selected.has(i)) selected.set(i, { event_id: event.id, quote: event.message.content, position: i, role: event.message.role, evidence: false });
+        break;
+      }
+    }
+  }
+  const ordered = [...selected.values()].sort((a, b) => a.position - b.position);
+  return ordered.map((row, i) => ({ ...row, gap: i > 0 && row.position > ordered[i - 1].position + 1 }));
 }
 
 export function conversationLink(value?: string): string | undefined {

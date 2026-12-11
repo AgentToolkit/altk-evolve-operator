@@ -17,6 +17,21 @@ describe("source transcript provenance", () => {
     expect(transcriptRows(group, [{ ...batch, revision: "v2" }]).every(r => r.role === undefined)).toBe(true);
     expect(transcriptRows({ ...group, quotes: [{ event_id: "a", quote: "Unrelated" }] }, [batch])[0].role).toBeUndefined();
   });
+  it("adds nearby conversation turns once, retaining evidence and omitting tool output", () => {
+    const context: Batch = { ...batch, events: [
+      { id: "before", message: { role: "assistant", content: "Any delivery preferences?" } },
+      { id: "a", message: { role: "user", content: "My preference is the scheduled van." } },
+      { id: "internal", message: { role: "tool", content: "Private tool payload" } },
+      { id: "after", message: { role: "assistant", content: "I will check the van schedule." } },
+      { id: "later", message: { role: "user", content: "Unrelated later topic" } },
+    ] };
+    const rows = transcriptRows({ reference, quotes: [{ event_id: "a", quote: "My preference" }] }, [context]);
+    expect(rows.map(r => [r.event_id, r.evidence, r.gap])).toEqual([
+      ["before", false, false], ["a", true, false], ["after", false, true],
+    ]);
+    expect(rows[1].quote).toBe("My preference is the scheduled van.");
+    expect(transcriptRows({ reference, quotes: [{ event_id: "a", quote: "Changed text" }] }, [context])).toHaveLength(1);
+  });
   it("keeps repeated statements from distinct events and separates sources", () => {
     const evidence = { quotes: [{ event_id: "a", quote: "Yes" }, { event_id: "b", quote: "Yes" }, { event_id: "z", quote: "Other" }], supports: [{ reference }, { reference: { ...reference, conversation_id: "d", event_ids: ["z"] } }] };
     const groups = sourceGroups(evidence);
