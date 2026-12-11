@@ -10,9 +10,7 @@ export function AdminStatus({
   errors,
   loading,
   onHelp,
-  onKeep,
   onHistory,
-  onSettings,
 }: {
   api: Api;
   capabilities: Capabilities;
@@ -20,20 +18,13 @@ export function AdminStatus({
   errors: Record<string, string>;
   loading: boolean;
   onHelp: (owner?: string) => void;
-  onKeep: () => void;
   onHistory: () => void;
-  onSettings: () => void;
 }) {
   const inventory = data.admin_list_memories;
   const jobs: Row[] = data.list_retention_jobs?.items || [];
   const attention = jobs.filter((j) =>
     ["failed", "interrupted", "cancelling"].includes(j.status),
   );
-  const owners = [
-    ...new Set<string>(
-      (inventory?.items || []).map((m: Row) => m.owner).filter(Boolean),
-    ),
-  ];
   const canHelp = capabilities.operations.some((op) =>
     ["admin_list_users", "admin_list_memories"].includes(op),
   );
@@ -48,7 +39,7 @@ export function AdminStatus({
           </p>
         </div>
       </Column>
-      <Column sm={4} md={8} lg={10}>
+      <Column sm={4} md={8} lg={16}>
         <section className="admin-status-sheet" aria-label="Memory status">
           <div className="admin-status-line">
             <h3>Application setting</h3>
@@ -136,51 +127,6 @@ export function AdminStatus({
             </Button>
           </div>
         </section>
-      </Column>
-      <Column sm={4} md={8} lg={6}>
-        <section className="admin-task-card">
-          <span className="admin-task-eyebrow">Someone needs help</span>
-          <h3>Find out what happened</h3>
-          <p>
-            Check a person’s settings, whether a conversation arrived, and what
-            happened to its results.
-          </p>
-          <Button disabled={!canHelp} onClick={() => onHelp()}>
-            Help a user
-          </Button>
-          {!!owners.length && (
-            <div className="admin-known-accounts">
-              <p>Accounts with saved memories</p>
-              {owners.slice(0, 6).map((owner) => (
-                <Button
-                  key={owner}
-                  kind="ghost"
-                  size="sm"
-                  onClick={() => onHelp(owner)}
-                >
-                  Check {owner}
-                </Button>
-              ))}
-            </div>
-          )}
-        </section>
-        <section className="admin-task-card">
-          <span className="admin-task-eyebrow">Manage stored information</span>
-          <h3>Decide what to keep</h3>
-          <p>
-            Choose which older memories to flag or remove. Preview the effect,
-            then decide whether to apply it or set up automatic runs.
-          </p>
-          <Button kind="tertiary" onClick={onKeep}>
-            Set up cleanup
-          </Button>
-        </section>
-        <div className="admin-settings-link">
-          <Button kind="ghost" size="sm" onClick={onSettings}>
-            Processing settings
-          </Button>
-          <p>For the person maintaining the application.</p>
-        </div>
       </Column>
     </Grid>
   );

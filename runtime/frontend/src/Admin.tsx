@@ -856,16 +856,8 @@ export function Admin({
                 setSelectedOwner(owner);
                 setPanel(1);
               }}
-              onKeep={() => {
-                setConfiguration("retention");
-                setPanel(2);
-              }}
               onHistory={() => {
                 setConfiguration("activity");
-                setPanel(2);
-              }}
-              onSettings={() => {
-                setConfiguration("learning");
                 setPanel(2);
               }}
             />

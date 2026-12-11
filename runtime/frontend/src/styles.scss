@@ -1427,6 +1427,7 @@ figcaption {
   color: theme.$text-secondary;
 }
 .admin-status-sheet {
+  max-width: 64rem;
   background: theme.$layer-02;
   padding: 0 1.5rem;
 }
@@ -1451,37 +1452,6 @@ figcaption {
   font-size: 2rem;
   font-weight: 400;
   padding-right: 0.25rem;
-}
-.admin-task-card {
-  background: theme.$layer-02;
-  padding: 1.5rem;
-  margin-bottom: 1rem;
-}
-.admin-task-card h3 {
-  font-size: 1.25rem;
-  margin: 0.5rem 0 0.75rem;
-}
-.admin-task-card p {
-  line-height: 1.5;
-  margin-bottom: 1rem;
-}
-.admin-task-eyebrow {
-  font-size: 0.75rem;
-  color: theme.$text-secondary;
-}
-.admin-known-accounts {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid theme.$border-subtle-01;
-}
-.admin-known-accounts p,
-.admin-settings-link p {
-  font-size: 0.75rem;
-  color: theme.$text-secondary;
-  margin-bottom: 0.25rem;
-}
-.admin-settings-link {
-  padding: 0.5rem 1.5rem;
 }
 .cleanup-steps {
   display: flex;
