@@ -43,10 +43,11 @@ it("uses aggregate metrics and only fetches private-free details after expanding
   expect(screen.getAllByText("123")[0]).toBeVisible();
   expect(screen.getByText("81")).toBeVisible();
   expect(screen.getByText("12 still stored from this period")).toBeVisible();
+  expect(screen.queryByText("Evidence verified")).not.toBeInTheDocument();
   expect(api).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Expand alice" }));
   expect(
-    await screen.findByRole("heading", { name: "Latest learning" }),
+    await screen.findByRole("heading", { name: "Recent learning" }),
   ).toBeVisible();
   expect(
     screen.queryByRole("region", { name: "Conclusion and next step" }),
@@ -54,7 +55,7 @@ it("uses aggregate metrics and only fetches private-free details after expanding
   expect(api).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button", { name: "Collapse alice" }));
   expect(
-    screen.queryByRole("heading", { name: "Latest learning" }),
+    screen.queryByRole("heading", { name: "Recent learning" }),
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await waitFor(() =>

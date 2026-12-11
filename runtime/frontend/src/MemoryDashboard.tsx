@@ -14,7 +14,7 @@ import {
   TableExpandedRow,
 } from "@carbon/react";
 import type { Api } from "./api";
-import { UserDiagnostics } from "./UserDiagnostics";
+import { UserMemorySummary } from "./UserMemorySummary";
 import "./MemoryDashboard.scss";
 
 type Account = {
@@ -131,10 +131,6 @@ export function MemoryDashboard({
               ? "—"
               : `${inventory.total}${inventory.truncated ? "+" : ""}`}
           </strong>
-        </div>
-        <div>
-          <span>Evidence verified</span>
-          <strong>{summary?.by_state.verified ?? "—"}</strong>
         </div>
         <div>
           <span>Users</span>
@@ -333,11 +329,10 @@ export function MemoryDashboard({
                       id={`user-details-${encodeURIComponent(account.user_id)}`}
                       colSpan={4}
                     >
-                      <UserDiagnostics
+                      <UserMemorySummary
                         api={api}
-                        embedded
-                        initialOwner={account.user_id}
-                        initialConversation={
+                        owner={account.user_id}
+                        conversation={
                           account.matched_conversation_id ||
                           (account.user_id === initialOwner
                             ? initialConversation
