@@ -810,10 +810,13 @@ figcaption {
   margin-block: 8px 16px;
 }
 .source-transcript {
+  // Keep the nested sticky conversation link below the inspector heading.
+  isolation: isolate;
+  background: theme.$layer-01;
   max-block-size: 360px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 0 12px;
+  padding: 0 0 12px;
   scrollbar-gutter: stable;
 }
 .source-transcript:focus-visible {
