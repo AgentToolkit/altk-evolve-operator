@@ -42,10 +42,10 @@ export function cadence(spec: Row = {}) {
 function RuleSummary({ rule }: { rule: Row }) {
   const thresholds = [
     rule.max_age_days != null
-      ? `created more than ${rule.max_age_days} days ago`
+      ? `created more than ${rule.max_age_days} ${rule.max_age_days === 1 ? "day" : "days"} ago`
       : "",
     rule.max_unused_days != null
-      ? `unused for more than ${rule.max_unused_days} days`
+      ? `unused for more than ${rule.max_unused_days} ${rule.max_unused_days === 1 ? "day" : "days"}`
       : "",
   ]
     .filter(Boolean)
@@ -69,7 +69,10 @@ function RuleSummary({ rule }: { rule: Row }) {
         {rule.min_source_deleted_days != null
           ? ` at least ${rule.min_source_deleted_days} days ago`
           : ""}
-        .{rule.action === "flag" ? " Memories remain stored." : ""}
+        .
+        {rule.action === "flag"
+          ? " Memories remain stored and available to agents. Flagging does not schedule deletion."
+          : ""}
       </p>
       {rule.cascade_derived && (
         <p>When deleting a trajectory, also delete memories derived from it.</p>
@@ -104,7 +107,11 @@ export function RetentionWorkspace({
   onEdit,
   report,
   reportPolicyId,
+  memories = [],
+  onSelect,
 }: {
+  memories?: Row[];
+  onSelect?: (id: string) => void;
   preferredPolicyId?: string;
   policies: Row[];
   schedules: Row[];
@@ -119,6 +126,7 @@ export function RetentionWorkspace({
 }) {
   const [selectedId, setSelectedId] = useState("");
   const [showReferences, setShowReferences] = useState(false);
+  const [recovery, setRecovery] = useState(false);
   useEffect(() => {
     if (preferredPolicyId) setSelectedId(preferredPolicyId);
   }, [preferredPolicyId]);
@@ -153,6 +161,10 @@ export function RetentionWorkspace({
     !selectedReport.error &&
     Array.isArray(selectedReport.deleted) &&
     previewFingerprint === fingerprint;
+  const affectedCount =
+    (selectedReport?.flagged?.length || 0) +
+    (selectedReport?.deleted?.length || 0);
+  const canApply = previewReady && affectedCount > 0;
   const confirm = (op: string, heading: string, description: string) =>
     selected &&
     onConfirm({
@@ -203,12 +215,13 @@ export function RetentionWorkspace({
                 aria-pressed={selected?.policy_id === policy.policy_id}
                 onClick={() => {
                   setSelectedId(policy.policy_id);
+                  onSelect?.(policy.policy_id);
                   setManagement(null);
                 }}
               >
                 {policy.name || policy.policy_id} ·{" "}
                 {policy.enabled === true
-                  ? "Enabled"
+                  ? "Available to run"
                   : policy.enabled === false
                     ? "Disabled"
                     : "State unknown"}
@@ -226,9 +239,9 @@ export function RetentionWorkspace({
             <h3>{selected.name || selected.policy_id}</h3>
             <p>
               {selected.enabled === true
-                ? "Enabled"
+                ? "Available to run"
                 : selected.enabled === false
-                  ? "Disabled — enable this policy in Edit policy before running it."
+                  ? "Disabled — enable this policy in Edit cleanup rule before running it."
                   : "Enabled state not reported."}
             </p>
             {selected.policy?.rules?.length > 1 && (
@@ -256,7 +269,7 @@ export function RetentionWorkspace({
             {!can("list_retention_schedules") ? (
               <p>Schedules are not visible with your current access.</p>
             ) : !related.length ? (
-              <p>No schedules reported for this policy.</p>
+              <p>Off — no automatic cleanup is scheduled.</p>
             ) : (
               <ul>
                 {related.map((schedule) => {
@@ -320,8 +333,9 @@ export function RetentionWorkspace({
                 </h4>
                 <p>
                   {selectedReport.cancelled ? "Cancelled · " : ""}
-                  {selectedReport.error_count || 0} errors ·{" "}
-                  {selectedReport.warning_count || 0} warnings
+                  {selectedReport.error_count || selectedReport.warning_count
+                    ? `${selectedReport.error_count || 0} errors · ${selectedReport.warning_count || 0} warnings`
+                    : "Completed without reported errors."}
                 </p>
                 <dl className="admin-facts">
                   {["flagged", "deleted", "skipped"].map((key) => (
@@ -344,21 +358,59 @@ export function RetentionWorkspace({
                   onClick={() => setShowReferences(!showReferences)}
                 >
                   {showReferences
-                    ? "Hide record references"
-                    : "Show affected record references"}
+                    ? "Hide affected memories"
+                    : "Review affected memories"}
                 </Button>
-                {showReferences &&
-                  ["flagged", "deleted", "skipped"].flatMap((key) =>
-                    (Array.isArray(selectedReport[key])
-                      ? selectedReport[key]
-                      : []
-                    ).map((item: Row, index: number) => (
-                      <p key={`${key}-${index}`}>
-                        <code>{item.entity_id}</code> · {item.outcome || key} ·{" "}
-                        {item.reason || item.rule || "Reason not reported"}
-                      </p>
-                    )),
-                  )}
+                {showReferences && (
+                  <div className="table-scroll">
+                    <table className="cleanup-records-table">
+                      <thead>
+                        <tr>
+                          <th>User</th>
+                          <th>Memory type</th>
+                          <th>Outcome</th>
+                          <th>Record reference</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {["flagged", "deleted", "skipped"].flatMap((key) =>
+                          (selectedReport[key] || []).map(
+                            (item: Row, index: number) => {
+                              const memory = memories.find(
+                                (m) => String(m.id) === String(item.entity_id),
+                              );
+                              return (
+                                <tr key={`${key}-${index}`}>
+                                  <td>{memory?.owner || "Not reported"}</td>
+                                  <td>
+                                    {item.entity_type ||
+                                      memory?.type ||
+                                      "Not reported"}
+                                  </td>
+                                  <td>
+                                    {key === "deleted"
+                                      ? selectedReport.dry_run
+                                        ? "Would delete"
+                                        : "Deleted"
+                                      : key === "flagged"
+                                        ? "Keep for review"
+                                        : "Keep"}
+                                  </td>
+                                  <td>{item.entity_id}</td>
+                                </tr>
+                              );
+                            },
+                          ),
+                        )}
+                      </tbody>
+                    </table>
+                    <p>
+                      Administration shows ownership and record references, not
+                      private memory content. Some ownership details may be
+                      outside the loaded inventory.
+                    </p>
+                  </div>
+                )}
                 <p className="admin-caption">
                   {selectedReport.dry_run ? "No memories changed. " : ""}The
                   service does not report how many records it checked, so these
@@ -370,20 +422,26 @@ export function RetentionWorkspace({
                     applying it.
                   </p>
                 )}
-                {previewReady && (
+                {previewReady && !affectedCount && (
+                  <p>
+                    No memories would be removed or marked for review. There is
+                    nothing to apply.
+                  </p>
+                )}
+                {canApply && (
                   <Button
                     kind="danger--tertiary"
                     disabled={disabled || selected.enabled !== true}
                     onClick={() =>
                       onConfirm({
-                        heading: "Apply retention policy?",
-                        description: `Apply ${selected.name || selected.policy_id} to current memories. Flag rules mark memories for review; delete rules permanently remove eligible memories. Data or policy changes since the preview can change the outcome.`,
+                        heading: "Apply cleanup rule?",
+                        description: `The preview found ${selectedReport.deleted.length} ${selectedReport.deleted.length === 1 ? "memory" : "memories"} to permanently delete and ${selectedReport.flagged?.length || 0} to keep for review across all users. Apply ${selected.name || selected.policy_id}? Deletion cannot be undone here. The rule is checked again against current data, so changes since the preview can change these counts.`,
                         op: "run_retention",
                         body: { policy_id: selected.policy_id, dry_run: false },
                       })
                     }
                   >
-                    Apply policy…
+                    Apply cleanup rule…
                   </Button>
                 )}
               </section>
@@ -404,7 +462,7 @@ export function RetentionWorkspace({
                     setManagement(management === "policy" ? null : "policy")
                   }
                 >
-                  Manage policy…
+                  Manage cleanup rule…
                 </Button>
               )}
               {can("change_retention_schedule") && (
@@ -427,15 +485,15 @@ export function RetentionWorkspace({
               <section
                 id="retention-policy-management"
                 className="admin-report"
-                aria-label="Manage policy"
+                aria-label="Manage cleanup rule"
               >
-                <h4>Manage policy</h4>
+                <h4>Manage cleanup rule</h4>
                 <p>
-                  Policy ID: <code>{selected.policy_id}</code>
+                  Rule reference: <code>{selected.policy_id}</code>
                 </p>
                 <p>
-                  Flag memories to review later, or delete previously flagged
-                  memories that still match this policy.
+                  Edit or remove the rule. Removing a rule does not remove
+                  memories.
                 </p>
                 <div className="admin-actions">
                   {can("write_retention_policy") && (
@@ -447,37 +505,37 @@ export function RetentionWorkspace({
                         onEdit(selected);
                       }}
                     >
-                      Edit policy
+                      Edit cleanup rule
                     </Button>
                   )}
-                  {can("mark_retention") && (
+                  {recovery && can("mark_retention") && (
                     <Button
                       kind="tertiary"
                       disabled={disabled || selected.enabled !== true}
                       onClick={() =>
                         confirm(
                           "mark_retention",
-                          "Mark eligible memories?",
-                          "Mark matching memories as candidates for review. This does not delete them.",
+                          "Prepare matching records?",
+                          "Prepare matching records using this rule. Review rules create review flags; delete rules prepare deletion candidates. This does not delete memories.",
                         )
                       }
                     >
-                      Flag memories for review…
+                      Prepare matching records…
                     </Button>
                   )}
-                  {can("sweep_retention") && (
+                  {recovery && can("sweep_retention") && (
                     <Button
                       kind="danger--tertiary"
                       disabled={disabled || selected.enabled !== true}
                       onClick={() =>
                         confirm(
                           "sweep_retention",
-                          "Delete marked memories?",
-                          "Revalidate current candidates against this policy and permanently delete eligible memories.",
+                          "Finish pending deletions?",
+                          "Recheck pending deletion candidates against this rule and permanently delete those still eligible. Review flags are excluded. Use Preview impact and Apply cleanup rule for normal cleanup.",
                         )
                       }
                     >
-                      Delete flagged memories…
+                      Finish pending deletions…
                     </Button>
                   )}
                   {can("delete_retention_policy") && (
@@ -487,19 +545,37 @@ export function RetentionWorkspace({
                       onClick={() =>
                         confirm(
                           "delete_retention_policy",
-                          "Delete policy?",
+                          "Delete cleanup rule?",
                           "Remove this shared policy. Policies used by schedules cannot be deleted. This does not delete memories.",
                         )
                       }
                     >
-                      Delete policy…
+                      Delete cleanup rule…
                     </Button>
                   )}
                 </div>
+                {(can("mark_retention") || can("sweep_retention")) && (
+                  <>
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      aria-expanded={recovery}
+                      onClick={() => setRecovery(!recovery)}
+                    >
+                      Interrupted cleanup tools
+                    </Button>
+                    {recovery && (
+                      <p>
+                        For an application maintainer continuing an interrupted
+                        cleanup. These operations do not provide a new preview.
+                        Review-only flags are never deleted by finishing pending
+                        deletions.
+                      </p>
+                    )}
+                  </>
+                )}
                 {related.length > 0 && (
-                  <p>
-                    Remove this policy's schedules before deleting the policy.
-                  </p>
+                  <p>Remove this rule’s schedules before deleting the rule.</p>
                 )}
               </section>
             )}
@@ -555,7 +631,11 @@ export function RetentionWorkspace({
           >
             <h4>Manage schedules</h4>
             {!related.length && (
-              <p>No related schedules reported. Create a schedule below.</p>
+              <p>
+                {policies.length
+                  ? "No automatic runs yet. Choose ‘Set up automatic runs’ below."
+                  : "Create a cleanup rule below before scheduling automatic runs."}
+              </p>
             )}
             {related.map((schedule) => (
               <div key={schedule.schedule_id}>

@@ -1850,3 +1850,12 @@ figcaption {
 
 .learning-settings .memory-preference-row { align-items: flex-end; }
 .learning-settings .memory-preference-row p { padding-bottom: .375rem; }
+.cleanup-records-context { display:flex;justify-content:space-between;align-items:start;gap:1rem;margin-block:1rem; }
+.cleanup-records-context p {max-width:48rem;line-height:1.5;}
+.cleanup-records-table {width:100%;border-collapse:collapse;}
+.cleanup-records-table th,.cleanup-records-table td {text-align:left;padding:.75rem 1rem;border-bottom:1px solid theme.$border-subtle-01;}
+.cleanup-records-table th {background:theme.$layer-accent-01;}
+.cleanup-record-references {max-height:16rem;overflow:auto;padding:1rem 1.5rem;line-height:1.8;}
+.admin-policy-rule > details {grid-column:1 / -1; padding-block:1rem;}
+.admin-policy-rule > details summary {cursor:pointer;font-weight:600;margin-bottom:1rem;}
+.admin-policy-rule > details .cds--form-item {margin-block:1rem;}

@@ -284,8 +284,8 @@ export function PolicyEditor({
   return (
     <Modal
       open
-      modalHeading={`Edit ${record.policy_id}`}
-      primaryButtonText="Save policy"
+      modalHeading={`Edit cleanup rule: ${record.name}`}
+      primaryButtonText="Save cleanup rule"
       secondaryButtonText="Cancel"
       primaryButtonDisabled={busy || !name.trim()}
       onRequestClose={() => !busy && onClose()}
@@ -297,7 +297,7 @@ export function PolicyEditor({
             policy_id: record.policy_id,
             name,
             enabled,
-            policy: { rules },
+            policy: { ...record.policy, rules },
           });
           onSaved();
           onClose();
@@ -309,27 +309,31 @@ export function PolicyEditor({
       }}
     >
       <p>
-        Other applications may use this policy. Your changes affect their
-        scheduled runs too.
+        Saving changes no memories now. Changes also affect automatic runs using
+        this cleanup rule. Conditions are checked in order; the first match
+        wins.
       </p>
       <TextInput
         id="policy-edit-name"
-        labelText="Policy name"
+        labelText="Cleanup rule name"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
       <Toggle
         id="policy-enabled"
-        labelText="Policy enabled"
+        labelText="Cleanup rule enabled"
+        labelA="Off"
+        labelB="On"
         toggled={enabled}
         onToggle={setEnabled}
       />
+      <p>Enabling makes this rule available to run. Automatic cleanup only runs when a schedule is started.</p>
       {rules.map((r, i) => (
         <fieldset className="admin-rule admin-policy-rule" key={i}>
-          <legend>Rule {i + 1}</legend>
+          <legend>Condition {i + 1}</legend>
           <TextInput
             id={`rule-${i}-name`}
-            labelText="Rule name"
+            labelText="Condition name"
             value={r.name}
             onChange={(e) => update(i, "name", e.target.value)}
           />
@@ -340,69 +344,152 @@ export function PolicyEditor({
             onChange={(e) => update(i, "entity_type", e.target.value || null)}
           >
             <SelectItem value="" text="All types" />
-            {["fact", "guideline", "trajectory"].map((t) => (
-              <SelectItem key={t} value={t} text={t} />
-            ))}
+            <SelectItem value="fact" text="Facts" />
+            <SelectItem value="guideline" text="Guidelines" />
+            <SelectItem value="trajectory" text="Conversation records" />
+            {r.entity_type &&
+              !["fact", "guideline", "trajectory"].includes(r.entity_type) && (
+                <SelectItem value={r.entity_type} text={r.entity_type} />
+              )}
           </Select>
           <Select
             id={`rule-${i}-action`}
-            labelText="Action"
+            labelText="What should happen?"
+            helperText={
+              r.action === "delete"
+                ? "Deletion is permanent. Preview the affected memories before applying this rule."
+                : "Flagging keeps memories stored and does not schedule them for deletion."
+            }
             value={r.action}
             onChange={(e) => update(i, "action", e.target.value)}
           >
             <SelectItem value="flag" text="Flag for review" />
-            <SelectItem value="delete" text="Delete" />
+            <SelectItem value="delete" text="Permanently delete" />
           </Select>
-          {[
-            ["max_age_days", "Older than (days)"],
-            ["max_unused_days", "Unused for (days)"],
-            ["min_source_deleted_days", "Days since source deletion"],
-          ].map(([k, l]) => (
-            <TextInput
-              key={k}
-              id={`${i}-${k}`}
-              labelText={l}
-              type="number"
-              min={0}
-              value={r[k] ?? ""}
-              onChange={(e) =>
-                update(
-                  i,
-                  k,
-                  e.target.value === "" ? null : Number(e.target.value),
+          <TextInput
+            id={`${i}-max_age_days`}
+            labelText="Older than (days)"
+            helperText="Measured from creation, not last use. Leave blank to use another condition below."
+            type="number"
+            min={0}
+            value={r.max_age_days ?? ""}
+            onChange={(e) =>
+              update(
+                i,
+                "max_age_days",
+                e.target.value === "" ? null : Number(e.target.value),
+              )
+            }
+          />
+          <details
+            open={
+              r.max_unused_days != null ||
+              !!r.source_deleted ||
+              !!r.cascade_derived
+            }
+          >
+            <summary>Additional conditions and deletion options</summary>
+            <Checkbox
+              id={`unused-${i}`}
+              labelText="Also match memories that have not been used recently"
+              checked={r.max_unused_days != null}
+              onChange={(_, d) =>
+                update(i, "max_unused_days", d.checked ? 90 : null)
+              }
+            />
+            {r.max_unused_days != null && (
+              <>
+                <TextInput
+                  id={`${i}-max_unused_days`}
+                  labelText="Unused for more than (days)"
+                  helperText="Matches either age or lack of use when both are set. If usage was never recorded, creation time is used instead."
+                  type="number"
+                  min={0}
+                  value={r.max_unused_days}
+                  onChange={(e) =>
+                    update(
+                      i,
+                      "max_unused_days",
+                      e.target.value === "" ? null : Number(e.target.value),
+                    )
+                  }
+                />
+                {r.action === "delete" && (
+                  <Select
+                    id={`missing-${i}`}
+                    labelText="If usage was never recorded"
+                    helperText="Applies only to matches based on lack of use. Memories matching the age condition can still be deleted."
+                    value={r.on_missing_access_signal || "skip"}
+                    onChange={(e) =>
+                      update(i, "on_missing_access_signal", e.target.value)
+                    }
+                  >
+                    <SelectItem
+                      value="skip"
+                      text="Keep the memory (recommended)"
+                    />
+                    <SelectItem value="flag" text="Flag for review instead" />
+                    <SelectItem
+                      value="delete"
+                      text="Permanently delete using creation time"
+                    />
+                  </Select>
+                )}
+              </>
+            )}
+            <Checkbox
+              id={`source-${i}`}
+              labelText="Only match memories whose source was confirmed deleted"
+              checked={!!r.source_deleted}
+              onChange={(_, d) =>
+                setRules((old) =>
+                  old.map((rule, n) =>
+                    n === i
+                      ? {
+                          ...rule,
+                          source_deleted: d.checked,
+                          ...(!d.checked
+                            ? { min_source_deleted_days: null }
+                            : {}),
+                        }
+                      : rule,
+                  ),
                 )
               }
             />
-          ))}
-          <Checkbox
-            id={`source-${i}`}
-            labelText="Require confirmed source deletion"
-            checked={!!r.source_deleted}
-            onChange={(_, d) => update(i, "source_deleted", d.checked)}
-          />
-          <Checkbox
-            id={`cascade-${i}`}
-            labelText="Include derived memories"
-            checked={!!r.cascade_derived}
-            onChange={(_, d) => update(i, "cascade_derived", d.checked)}
-          />
-          <Select
-            id={`missing-${i}`}
-            labelText="When usage was never recorded"
-            value={r.on_missing_access_signal || "skip"}
-            onChange={(e) =>
-              update(i, "on_missing_access_signal", e.target.value)
-            }
-          >
-            {["skip", "flag", "delete"].map((v) => (
-              <SelectItem key={v} value={v} text={v} />
-            ))}
-          </Select>
+            {r.source_deleted && (
+              <TextInput
+                id={`${i}-min_source_deleted_days`}
+                labelText="Wait after confirmed source deletion (days)"
+                helperText="Requires a recorded confirmation of source deletion. This condition does not delete the source conversation."
+                type="number"
+                min={0}
+                value={r.min_source_deleted_days ?? ""}
+                onChange={(e) =>
+                  update(
+                    i,
+                    "min_source_deleted_days",
+                    e.target.value === "" ? null : Number(e.target.value),
+                  )
+                }
+              />
+            )}
+            {((r.action === "delete" &&
+              (!r.entity_type || r.entity_type === "trajectory")) ||
+              r.cascade_derived) && (
+              <Checkbox
+                id={`cascade-${i}`}
+                labelText="When deleting conversation records, also delete memories derived from them"
+                checked={!!r.cascade_derived}
+                onChange={(_, d) => update(i, "cascade_derived", d.checked)}
+              />
+            )}
+          </details>
           <Button
             kind="danger--ghost"
             onClick={() => setRules((old) => old.filter((_, n) => n !== i))}
           >
-            Remove rule {i + 1}
+            Remove condition {i + 1}
           </Button>
         </fieldset>
       ))}
@@ -419,7 +506,7 @@ export function PolicyEditor({
           ])
         }
       >
-        Add rule
+        Add condition
       </Button>
       {error && <p role="alert">{error}</p>}
     </Modal>

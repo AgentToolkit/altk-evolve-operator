@@ -16,6 +16,7 @@ import {
 import { ApiError, type Api, type Capabilities } from "./api";
 import { AdminInventory, PolicyEditor, ProfileEditor } from "./AdminExtras";
 
+import { CleanupRecords, cleanupTime } from "./CleanupRecords";
 import { RetentionWorkspace } from "./RetentionWorkspace";
 import { MemoryDashboard } from "./MemoryDashboard";
 import { AdminStatus } from "./AdminStatus";
@@ -28,9 +29,9 @@ const sections = [
   ["protection_status", "Protections"],
   ["list_retention_policies", "Retention policies"],
   ["list_retention_schedules", "Schedules"],
-  ["list_retention_jobs", "Cleanup runs"],
+  ["list_retention_jobs", "Scheduled cleanup runs"],
   ["retention_audit", "Cleanup history"],
-  ["list_retention_candidates", "Candidate records"],
+  ["list_retention_candidates", "Memory cleanup status"],
 ] as const;
 export const hasAdminPanel = (caps: Capabilities) =>
   [
@@ -89,6 +90,7 @@ async function readAdmin(
 }
 
 function RunReport({ report }: { report: Row }) {
+  const [references, setReferences] = useState(false);
   return (
     <div className="admin-report">
       <h3>{report.dry_run ? "Preview result" : "Run result"}</h3>
@@ -106,7 +108,8 @@ function RunReport({ report }: { report: Row }) {
           </div>
         ))}
       </dl>
-      {["flagged", "deleted", "skipped"].flatMap((key) =>
+      <Button kind="ghost" size="sm" aria-expanded={references} onClick={() => setReferences(!references)}>{references ? "Hide record references" : "Show record references"}</Button>
+      {references && ["flagged", "deleted", "skipped"].flatMap((key) =>
         (report[key] || []).map((item: Row, i: number) => (
           <p key={`${key}-${i}`}>
             <code>{item.entity_id}</code> · {item.outcome || key} ·{" "}
@@ -122,12 +125,14 @@ function CreateRetention({
   api,
   capabilities,
   policies,
+  preferredPolicyId,
   onSaved,
   disabled,
 }: {
   api: Api;
   capabilities: Capabilities;
   policies: Row[];
+  preferredPolicyId?: string;
   onSaved: (policyId?: string) => void;
   disabled: boolean;
 }) {
@@ -179,6 +184,7 @@ function CreateRetention({
               aria-pressed={kind === "schedule"}
               onClick={() => {
                 setKind("schedule");
+                setPolicy(policies.some(p => p.policy_id === preferredPolicyId) ? preferredPolicyId! : policies[0]?.policy_id || "");
                 setId(`schedule-${crypto.randomUUID()}`);
                 setError("");
                 setNotice("");
@@ -292,23 +298,31 @@ function CreateRetention({
                     Memories created more than {days || "…"} days ago will be{" "}
                     {action === "delete"
                       ? "permanently deleted"
-                      : "flagged for review"}{" "}
+                      : "marked for review and kept"}{" "}
                     when this rule runs. This applies to all users and all
                     memory types in this shared memory store. Age is measured
                     from creation, not last use. Saving changes no memories;
                     preview comes next.
                   </p>
+                  {action === "flag" && (
+                    <p>
+                      Review flags do not stop agents from using memories or
+                      delete them later. See the records in Cleanup history. To
+                      remove them, change the action to permanently delete and
+                      preview again.
+                    </p>
+                  )}
                 </>
               ) : (
                 <>
                   <Select
                     id="schedule-policy"
-                    labelText="Policy"
+                    labelText="Cleanup rule"
                     required
                     value={policy}
                     onChange={(e) => setPolicy(e.target.value)}
                   >
-                    <SelectItem value="" text="Choose a policy" />
+                    <SelectItem value="" text="Choose a cleanup rule" />
                     {policies.map((p) => (
                       <SelectItem
                         key={p.policy_id}
@@ -355,7 +369,14 @@ function CreateRetention({
                     onChange={(e) => setTime(e.target.value)}
                   />
                   <p>
-                    All scheduled times use UTC, not your computer’s local time.
+                    All scheduled times use UTC.{" "}
+                    {(() => {
+                      const d = new Date();
+                      const [h, m] = time.split(":").map(Number);
+                      if (!Number.isFinite(h) || !Number.isFinite(m)) return "";
+                      d.setUTCHours(h, m, 0, 0);
+                      return `Today, that is ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })} on your computer. Local time can change with daylight saving.`;
+                    })()}
                   </p>
                   <Select
                     id="schedule-mode"
@@ -364,7 +385,7 @@ function CreateRetention({
                     onChange={(e) => setMode(e.target.value)}
                   >
                     <SelectItem value="preview" text="Preview only" />
-                    <SelectItem value="apply" text="Apply policy" />
+                    <SelectItem value="apply" text="Apply cleanup rule" />
                   </Select>
                   <p>
                     The schedule stays off until you start it. Runs will not
@@ -519,7 +540,18 @@ export function Admin({
       }
       setPending(null);
     } catch (error) {
-      setActionError((error as Error).message);
+      const cleanupWrite = ["mark_retention", "sweep_retention"].includes(op) || (op === "run_retention" && body.dry_run === false);
+      const uncertainResult = !(error instanceof ApiError) || (error.status >= 500 && error.status !== 503) || error.status === 0;
+      if (cleanupWrite && uncertainResult) {
+        setActionError("Cleanup did not return a confirmed result. Some memories may already have changed. Review the recorded outcomes below before running a fresh preview.");
+        setPending(null);
+        setConfiguration("activity");
+        onMemoryChanged();
+        setLoading(true);
+        setRevision(n => n + 1);
+      } else {
+        setActionError((error as Error).message);
+      }
     } finally {
       setBusy(false);
     }
@@ -553,11 +585,19 @@ export function Admin({
                         ))}
                       </ul>
                     ) : (
-                      <p>No protection plugins configured.</p>
+                      <p>
+                        No additional automatic exclusion rules are configured.
+                        Cleanup still requires its matching conditions and
+                        deletion confirmation.
+                      </p>
                     )}
                   </>
                 ) : !(data[op].items || []).length ? (
-                  <p>No {heading.toLowerCase()} reported.</p>
+                  <p>
+                    {op === "list_retention_jobs"
+                      ? "No scheduled runs recorded. Manual cleanup appears in Cleanup history below."
+                      : op === "retention_audit" ? "No memory changes recorded. Preview runs do not change memories." : `No ${heading.toLowerCase()} reported.`}
+                  </p>
                 ) : (
                   <div
                     className="table-scroll"
@@ -607,8 +647,8 @@ export function Admin({
                       <table className="admin-jobs">
                         <thead>
                           <tr>
-                            <th>Job</th>
-                            <th>Policy</th>
+                            <th>Run</th>
+                            <th>Cleanup rule</th>
                             <th>Status</th>
                             <th>Updated</th>
                           </tr>
@@ -616,11 +656,20 @@ export function Admin({
                         <tbody>
                           {data[op].items.map((row: Row) => (
                             <tr key={row.job_id}>
-                              <td>{row.job_id}</td>
-                              <td>{row.definition?.policy_id || "—"}</td>
-                              <td>{row.status}</td>
                               <td>
-                                {label(
+                                {row.definition?.dry_run
+                                  ? "Scheduled preview"
+                                  : "Scheduled cleanup"}
+                              </td>
+                              <td>
+                                {data.list_retention_policies?.items?.find(
+                                  (p: Row) =>
+                                    p.policy_id === row.definition?.policy_id,
+                                )?.name || "Rule name unavailable"}
+                              </td>
+                              <td>{({queued:"Waiting",running:"Running",succeeded:"Completed",completed:"Completed",failed:"Failed",cancelled:"Cancelled",cancelling:"Stopping",interrupted:"Interrupted"} as Row)[row.status] || row.status}</td>
+                              <td>
+                                {cleanupTime(
                                   row.finished_at ||
                                     row.scheduled_at ||
                                     row.created_at,
@@ -636,7 +685,7 @@ export function Admin({
                                       })
                                     }
                                   >
-                                    Inspect job {row.job_id}
+                                    View run details
                                   </Button>
                                 )}
                                 {can("cancel_retention_job") &&
@@ -651,13 +700,13 @@ export function Admin({
                                         setPending({
                                           heading: "Cancel retention job?",
                                           description:
-                                            "Already committed changes remain. Cancellation is cooperative.",
+                                            "Already committed changes remain. Changes already made are not undone.",
                                           op: "cancel_retention_job",
                                           body: { job_id: row.job_id },
                                         })
                                       }
                                     >
-                                      Cancel job {row.job_id}
+                                      Cancel run
                                     </Button>
                                   )}
                                 {can("recover_retention_job") &&
@@ -682,7 +731,7 @@ export function Admin({
                                         })
                                       }
                                     >
-                                      Acknowledge stopped worker {row.job_id}
+                                      Confirm worker stopped
                                     </Button>
                                   )}
                               </td>
@@ -691,69 +740,14 @@ export function Admin({
                         </tbody>
                       </table>
                     )}
-                    {op === "list_retention_candidates" && (
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Memory</th>
-                            <th>Policy</th>
-                            <th>Status</th>
-                            <th>Reason</th>
-                            <th>Updated</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data[op].items.map((r: Row) => (
-                            <tr key={`${r.policy_id}-${r.entity_id}`}>
-                              <td>{r.entity_id}</td>
-                              <td>{r.policy_id}</td>
-                              <td>{r.status}</td>
-                              <td>{r.reason || r.rule}</td>
-                              <td>{r.updated_at}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                    {op === "retention_audit" && (
-                      <table className="admin-activity">
-                        <thead>
-                          <tr>
-                            <th>Memory reference</th>
-                            <th>Outcome</th>
-                            <th>Policy / rule</th>
-                            <th>Initiated by</th>
-                            <th>Recorded</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data[op].items.map((row: Row, i: number) => (
-                            <tr key={row.id || i}>
-                              <td>{row.entity_id || row.id}</td>
-                              <td>
-                                {label(
-                                  row.outcome ||
-                                    row.action ||
-                                    row.metadata?.retention_action,
-                                )}
-                              </td>
-                              <td>
-                                {row.policy_id}
-                                <br />
-                                {label(
-                                  row.rule || row.metadata?.retention_rule,
-                                )}
-                              </td>
-                              <td>{row.initiated_by || "System"}</td>
-                              <td title={row.run_id}>
-                                {row.occurred_at
-                                  ? new Date(row.occurred_at).toLocaleString()
-                                  : "Not recorded"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    {["list_retention_candidates", "retention_audit"].includes(
+                      op,
+                    ) && (
+                      <CleanupRecords
+                        items={data[op].items}
+                        policies={data.list_retention_policies?.items || []}
+                        candidates={op === "list_retention_candidates"}
+                      />
                     )}
                   </div>
                 )}
@@ -929,7 +923,9 @@ export function Admin({
                 {!errors.list_retention_policies &&
                   !errors.list_retention_schedules && (
                     <RetentionWorkspace
+                      memories={data.admin_list_memories?.items || []}
                       preferredPolicyId={preferredPolicyId}
+                      onSelect={setPreferredPolicyId}
                       policies={data.list_retention_policies?.items || []}
                       schedules={data.list_retention_schedules?.items || []}
                       capabilities={capabilities}
@@ -943,6 +939,7 @@ export function Admin({
                     />
                   )}
                 <CreateRetention
+                  preferredPolicyId={preferredPolicyId}
                   api={api}
                   capabilities={capabilities}
                   policies={data.list_retention_policies?.items || []}
@@ -975,7 +972,7 @@ export function Admin({
                   ) ? (
                   <Grid className="admin-empty">
                     <Column sm={4} md={8} lg={16}>
-                      <h2>No cleanup activity yet</h2>
+                      <h2>No memory changes or scheduled runs yet</h2>
                       <p>
                         Completed runs and memories flagged for review will
                         appear here.
@@ -1035,10 +1032,8 @@ export function Admin({
       )}
       {job && panel === 2 && configuration === "activity" && (
         <section className="admin-extra">
-          <h2>Job {job.job_id}</h2>
-          <p>
-            {job.status} · Policy {job.definition?.policy_id}
-          </p>
+          <h2>Scheduled run details</h2>
+          <p>{data.list_retention_policies?.items?.find((p: Row) => p.policy_id === job.definition?.policy_id)?.name || "Rule name unavailable"} · {({succeeded:"Completed",completed:"Completed",failed:"Failed",running:"Running",queued:"Waiting",cancelled:"Cancelled"} as Row)[job.status] || job.status}</p>
           {job.error && <p>{job.error}</p>}
           {job.run?.report && <RunReport report={job.run.report} />}
         </section>
@@ -1088,7 +1083,7 @@ export function Admin({
         }}
       >
         <p>{pending?.description}</p>
-        {actionError && (
+        {pending && actionError && (
           <p role="alert" className="error">
             {actionError}
           </p>

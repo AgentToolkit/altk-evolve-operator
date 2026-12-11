@@ -92,7 +92,7 @@ it("policy editing preserves source-deletion and missing-usage safeguards", asyn
       onSaved={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", {
       policy_id: "p",
@@ -100,5 +100,113 @@ it("policy editing preserves source-deletion and missing-usage safeguards", asyn
       enabled: true,
       policy: { rules: [rule] },
     }),
+  );
+});
+it("shows relevant optional cleanup settings without discarding hidden safeguards", async () => {
+  const api = vi.fn(async () => ({})) as unknown as Api;
+  const rule = {
+    name: "older facts",
+    action: "flag",
+    entity_type: "fact",
+    max_age_days: 90,
+    on_missing_access_signal: "flag",
+    cascade_derived: false,
+  };
+  render(
+    <PolicyEditor
+      record={{
+        policy_id: "p",
+        name: "Cleanup",
+        enabled: true,
+        policy: { rules: [rule] },
+      }}
+      api={api}
+      onClose={() => {}}
+      onSaved={() => {}}
+    />,
+  );
+  expect(
+    screen.queryByLabelText("If usage was never recorded"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("Wait after confirmed source deletion (days)"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByLabelText(
+      "When deleting conversation records, also delete memories derived from them",
+    ),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", {
+      policy_id: "p",
+      name: "Cleanup",
+      enabled: true,
+      policy: { rules: [rule] },
+    }),
+  );
+});
+it("reveals usage safeguards for deletion and clears source wait when its requirement is removed", async () => {
+  const api = vi.fn(async () => ({})) as unknown as Api;
+  render(
+    <PolicyEditor
+      record={{
+        policy_id: "p",
+        name: "Cleanup",
+        enabled: true,
+        policy: {
+          rules: [
+            {
+              name: "old",
+              action: "delete",
+              max_age_days: 90,
+              source_deleted: true,
+              min_source_deleted_days: 30,
+            },
+          ],
+        },
+      }}
+      api={api}
+      onClose={() => {}}
+      onSaved={() => {}}
+    />,
+  );
+  fireEvent.click(
+    screen.getByLabelText(
+      "Also match memories that have not been used recently",
+    ),
+  );
+  expect(screen.getByLabelText("If usage was never recorded")).toHaveValue(
+    "skip",
+  );
+  expect(
+    screen.getByText(
+      /Memories matching the age condition can still be deleted/,
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByLabelText(
+      "Only match memories whose source was confirmed deleted",
+    ),
+  );
+  expect(
+    screen.queryByLabelText("Wait after confirmed source deletion (days)"),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      "/actions/write_retention_policy",
+      expect.objectContaining({
+        policy: {
+          rules: [
+            expect.objectContaining({
+              source_deleted: false,
+              min_source_deleted_days: null,
+              max_unused_days: 90,
+            }),
+          ],
+        },
+      }),
+    ),
   );
 });
