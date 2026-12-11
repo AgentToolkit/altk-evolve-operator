@@ -843,7 +843,7 @@ export function Admin({
           <Tab
             disabled={!can("admin_list_memories") && !can("admin_list_users")}
           >
-            Help a user
+            Memories
           </Tab>
           <Tab>Keep &amp; remove memories</Tab>
         </TabList>
@@ -871,6 +871,7 @@ export function Admin({
               !loading &&
               (can("admin_list_users") && can("admin_read_user_diagnostics") ? (
                 <UserDiagnostics
+                  inventory={data.admin_list_memories ? {total: data.admin_list_memories.total, truncated: data.admin_list_memories.truncated} : undefined}
                   api={api}
                   initialOwner={selectedOwner}
                   initialConversation={selectedConversation}

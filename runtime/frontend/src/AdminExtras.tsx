@@ -97,7 +97,7 @@ export function Preferences({
         {value && (
           <Toggle
             id={admin ? "instance-memory" : "personal-memory"}
-            labelText={admin ? "Memory for this application" : "Memory for me"}
+            labelText={admin ? "Enable Memory" : "Memory for me"}
             labelA="Off"
             labelB="On"
             toggled={

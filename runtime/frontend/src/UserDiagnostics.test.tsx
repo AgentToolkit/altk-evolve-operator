@@ -71,6 +71,7 @@ describe("user memory support", () => {
     const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [{ user_id: "account-42", memory_count: 0, learning_job_count: 1 }] } : detail);
     render(<UserDiagnostics api={api as Api} />);
     fireEvent.click(await screen.findByRole("button", { name: "account-42" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check learning" }));
     expect(await screen.findByText("Personal memory is off.")).toBeVisible();
     expect(screen.getByText("Ask the user to turn on Memory for me in their memory settings.")).toBeVisible();
     expect(within(screen.getByRole("region", { name: "Evidence checkpoints" })).getByText("Processing failed")).toBeVisible();
@@ -98,6 +99,7 @@ describe("user memory support", () => {
     render(<UserDiagnostics api={api as Api} />);
     fireEvent.click(await screen.findByRole("button", { name: "first" }));
     fireEvent.click(screen.getByRole("button", { name: "second" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check learning" }));
     expect(await screen.findByText("Second account checked.")).toBeVisible();
     resolveFirst(detail);
     await waitFor(() => expect(screen.queryByText("Personal memory is off.")).not.toBeInTheDocument());
@@ -183,3 +185,19 @@ describe("user memory support", () => {
   });
 
 });
+
+ it("shows application totals independently of user search and keeps diagnosis out of the default overview", async () => {
+   const api = vi.fn(async (path: string, body: any) => path.endsWith("admin_list_users")
+     ? { total: body.query ? 1 : 85, next_cursor: "next", items: [{user_id:"account-42", memory_count:0, learning_job_count:1}] }
+     : detail);
+   render(<UserDiagnostics api={api as Api} inventory={{total:312}} />);
+   expect(await screen.findByText("85")).toBeVisible();
+   expect(screen.getByText("312")).toBeVisible();
+   fireEvent.click(screen.getByRole("button", {name:"account-42"}));
+   expect(await screen.findByRole("heading", {name:"Latest learning"})).toBeVisible();
+   expect(screen.queryByRole("region", {name:"Conclusion and next step"})).not.toBeInTheDocument();
+   fireEvent.change(screen.getByLabelText("Account ID or conversation reference"), {target:{value:"account-42"}});
+   fireEvent.click(screen.getByRole("button", {name:"Find user"}));
+   await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/admin_list_users", {query:"account-42",limit:50}, expect.any(AbortSignal)));
+   expect(screen.getByText("85")).toBeVisible();
+ });

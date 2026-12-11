@@ -137,10 +137,9 @@ describe("administration integration", () => {
       "aria-selected",
       "true",
     );
-    expect(await screen.findByText(/memory reported/)).toHaveTextContent(
-      "1 saved memory reported",
-    );
-    fireEvent.click(screen.getByRole("tab", { name: "Help a user" }));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/memory reported/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Memories" }));
     expect(screen.getByRole("button", { name: "Find user" })).toBeDisabled();
     expect(api).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText("User ID"), {

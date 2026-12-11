@@ -213,10 +213,6 @@ export function AdminStatus({
                 <span>
                   Requests per {query.hours === 24 ? "hour" : "day"} · UTC
                 </span>
-                <span>
-                  Current {query.hours === 24 ? "hour" : "day"} is still in
-                  progress
-                </span>
               </div>
               <div className="learning-chart-frame">
                 <div className="learning-y-axis" aria-hidden="true">
@@ -534,16 +530,7 @@ export function AdminStatus({
           {!loading && (
             <Preferences api={api} capabilities={capabilities} admin />
           )}
-          {data.admin_list_memories && (
-            <p>
-              {data.admin_list_memories.total} saved{" "}
-              {data.admin_list_memories.total === 1 ? "memory" : "memories"}
-              {data.admin_list_memories.truncated
-                ? " reported in a limited scan"
-                : " reported"}
-              .
-            </p>
-          )}
+
         </div>
       </Column>
     </Grid>

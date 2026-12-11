@@ -175,3 +175,15 @@
   outline: 2px solid var(--cds-focus);
   outline-offset: 2px;
 }
+
+.memory-dashboard-totals {
+  display: flex;
+  gap: 4rem;
+  padding-block: 1rem 1.5rem;
+  border-bottom: 1px solid var(--cds-border-subtle-01);
+}
+.memory-dashboard-totals dt { font-size: .875rem; color: var(--cds-text-secondary); margin-bottom: .5rem; }
+.memory-dashboard-totals dd { font-size: 2rem; line-height: 1.25; margin: 0; }
+.user-diagnostics-settings dd { margin: 0; }
+.user-memory-activity { padding-block: 1rem; border-top: 1px solid var(--cds-border-subtle-01); }
+.user-diagnostics-search > .cds--btn { margin-top: 1.5rem; }

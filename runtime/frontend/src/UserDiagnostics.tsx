@@ -11,6 +11,7 @@ type Account = {
 };
 type Directory = {
   items: Account[];
+  total?: number;
   next_cursor?: string | null;
   truncated?: boolean;
 };
@@ -154,12 +155,16 @@ export function UserDiagnostics({
   initialOwner = "",
   initialConversation = "",
   onConfigure,
+  inventory,
 }: {
   api: Api;
+  inventory?: { total: number; truncated?: boolean };
   initialOwner?: string;
   initialConversation?: string;
   onConfigure?: () => void;
 }) {
+  const [checking, setChecking] = useState(Boolean(initialOwner || initialConversation));
+  const [accountTotal, setAccountTotal] = useState<number>();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState({ query: "", cursor: "", revision: 0 });
   const [directory, setDirectory] = useState<Directory>();
@@ -199,6 +204,7 @@ export function UserDiagnostics({
       .then((value) => {
         if (controller.signal.aborted) return;
         setDirectory(value);
+        if (!search.query && !search.cursor && !value.truncated) setAccountTotal(value.total);
         if (
           value.items.length === 1 &&
           value.items[0].matched_conversation_id
@@ -341,15 +347,18 @@ export function UserDiagnostics({
   return (
     <section
       className={`user-diagnostics${selected ? " user-diagnostics-selected" : ""}`}
-      aria-label="User memory support"
+      aria-label="Memory dashboard"
     >
       <Grid className="user-diagnostics-lookup">
         <Column sm={4} md={8} lg={16}>
-          <h2>Why are memories missing?</h2>
+          <h2>Memories</h2>
           <p>
-            Start with the conversation where memories were expected, or choose
-            an account. Conversations and memory content stay private.
+            Stored memories and learning activity across this application.
           </p>
+          <dl className="memory-dashboard-totals">
+            <div><dt>Saved memories</dt><dd>{inventory ? `${inventory.total}${inventory.truncated ? "+" : ""}` : "Unavailable"}</dd></div>
+            <div><dt>Accounts</dt><dd>{accountTotal ?? "Unavailable"}</dd></div>
+          </dl>
           <form
             className="user-diagnostics-search"
             onSubmit={(event) => {
@@ -370,11 +379,12 @@ export function UserDiagnostics({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <Button type="submit" disabled={listBusy}>
+            <Button size="md" type="submit" disabled={listBusy}>
               Find user
             </Button>
             <Button
               kind="ghost"
+              size="md"
               type="button"
               disabled={listBusy}
               onClick={() => {
@@ -426,6 +436,7 @@ export function UserDiagnostics({
                         }
                         aria-pressed={selected === account.user_id}
                         onClick={() => {
+                          setChecking(Boolean(account.matched_conversation_id));
                           setSelected(account.user_id);
                           setConversation(
                             account.matched_conversation_id || "",
@@ -485,14 +496,13 @@ export function UserDiagnostics({
         <Column sm={4} md={5} lg={11}>
           {!selected ? (
             <div className="user-diagnostics-empty">
-              <h3>Check a user’s memory</h3>
+              <h3>Memory by user</h3>
               <p>
-                Select an account to see memory settings, recent processing and
-                what to do next.
+                Select an account to see saved memories, settings and learning activity.
               </p>
             </div>
           ) : (
-            <section aria-label={`Memory checks for ${selected}`}>
+            <section aria-label={`Memory for ${selected}`}>
               <Button
                 className="user-diagnostics-change-account"
                 kind="ghost"
@@ -505,14 +515,14 @@ export function UserDiagnostics({
               </Button>
               <div className="user-diagnostics-heading">
                 <h3 id="user-check-heading" tabIndex={-1}>
-                  Memory checks for {selected}
+                  {selected}
                 </h3>
                 <Button
                   kind="ghost"
                   disabled={detailBusy}
                   onClick={() => setRevision((value) => value + 1)}
                 >
-                  Refresh checks
+                  Refresh
                 </Button>
               </div>
               {conversation ? (
@@ -527,12 +537,28 @@ export function UserDiagnostics({
               )}
               {detailBusy && (
                 <p role="status">
-                  Checking memory settings and recent processing…
+                  Loading memory activity…
                 </p>
               )}
               {detailError && <p role="alert">{detailError}</p>}
               {diagnosis && (
                 <>
+                  <dl className="user-diagnostics-settings">
+                    <div><dt>Saved memories</dt><dd>{diagnosis.memory_count}</dd></div>
+                    <div><dt>Personal memory</dt><dd>{diagnosis.preferences.user_enabled ? "On" : "Off"}</dd></div>
+                    <div><dt>Application memory</dt><dd>{diagnosis.preferences.instance_enabled ? "On" : "Off"}</dd></div>
+                  </dl>
+                  {!checking && !conversation && (
+                    <section className="user-memory-activity">
+                      <h4>Latest learning</h4>
+                      <p>{latestJob ? outcome(latestJob) : "No learning requests recorded."}</p>
+                      {latestJob && <p className="user-diagnostics-evidence-scope">{when(latestJob.finished_at || latestJob.accepted_at)}</p>}
+                    </section>
+                  )}
+                  <Button kind="ghost" onClick={() => { setChecking(!(checking || Boolean(conversation))); if (conversation) setConversation(""); }}>
+                    {checking || conversation ? "Back to overview" : "Check learning"}
+                  </Button>
+                  {(checking || conversation) && <>
                   <section
                     className="user-diagnostics-next"
                     aria-label="Conclusion and next step"
@@ -681,6 +707,7 @@ export function UserDiagnostics({
                       View support details
                     </Button>
                   </div>
+                  </>}
                   <details
                     className="user-diagnostics-disclosure"
                     key={historyScope}
