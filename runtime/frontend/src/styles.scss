@@ -161,8 +161,14 @@ tr[data-selected="true"] {
   margin-top: 6px;
   overflow-wrap: anywhere;
 }
-.memory-row:hover {
-  background: #e5e5e5;
+.memory-list-row {
+  cursor: pointer;
+}
+.memory-list-row:hover {
+  background: theme.$layer-hover-01;
+}
+.memory-list-row[data-selected="true"]:hover {
+  background: theme.$layer-selected-hover-01;
 }
 .memory-row:focus-visible,
 .shell button:focus-visible,

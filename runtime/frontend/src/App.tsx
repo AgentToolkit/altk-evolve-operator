@@ -329,13 +329,12 @@ export function MemoryWorkspace({
                 </thead>
                 <tbody>
                   {visible.map((item) => (
-                    <tr key={item.id} data-selected={active === item.id}>
+                    <tr key={item.id} className="memory-list-row" data-selected={active === item.id} onClick={() => setSelected(item.id)}>
                       <td>
                         <button
                           className="memory-row"
                           type="button"
                           aria-pressed={active === item.id}
-                          onClick={() => setSelected(item.id)}
                         >
                           {title(item)}
                         </button>

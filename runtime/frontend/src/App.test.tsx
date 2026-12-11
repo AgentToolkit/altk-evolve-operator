@@ -53,6 +53,17 @@ describe("memory workspace integration", () => {
       ).toBeVisible(),
     );
   });
+  it("selects from the topic and type cells as well as the memory button", async () => {
+    render(<MemoryWorkspace api={apiFor()} capabilities={caps} onAsk={() => {}} />);
+    const alpha = await screen.findByRole("button", { name: "Alpha preference" });
+    const beta = screen.getByRole("button", { name: "Beta preference" });
+    fireEvent.click(within(beta.closest("tr")!).getAllByRole("cell")[1]);
+    expect(beta).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(alpha.closest("tr")!).getAllByRole("cell")[2]);
+    expect(alpha).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(beta);
+    expect(beta).toHaveAttribute("aria-pressed", "true");
+  });
   it("keeps no-match state honest", async () => {
     render(
       <MemoryWorkspace api={apiFor()} capabilities={caps} onAsk={() => {}} />,
