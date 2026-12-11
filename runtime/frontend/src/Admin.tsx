@@ -14,15 +14,11 @@ import {
   TextInput,
 } from "@carbon/react";
 import { ApiError, type Api, type Capabilities } from "./api";
-import {
-  Preferences,
-  AdminInventory,
-  PolicyEditor,
-  ProfileEditor,
-} from "./AdminExtras";
+import { AdminInventory, PolicyEditor, ProfileEditor } from "./AdminExtras";
 
 import { RetentionWorkspace } from "./RetentionWorkspace";
 import { UserDiagnostics } from "./UserDiagnostics";
+import { AdminStatus } from "./AdminStatus";
 
 type Row = Record<string, any>;
 const sections = [
@@ -31,9 +27,9 @@ const sections = [
   ["protection_status", "Protections"],
   ["list_retention_policies", "Retention policies"],
   ["list_retention_schedules", "Schedules"],
-  ["list_retention_jobs", "Retention jobs"],
-  ["retention_audit", "Retention activity"],
-  ["list_retention_candidates", "Retention candidates"],
+  ["list_retention_jobs", "Cleanup runs"],
+  ["retention_audit", "Cleanup history"],
+  ["list_retention_candidates", "Candidate records"],
 ] as const;
 export const hasAdminPanel = (caps: Capabilities) =>
   [
@@ -130,7 +126,7 @@ function CreateRetention({
   api: Api;
   capabilities: Capabilities;
   policies: Row[];
-  onSaved: () => void;
+  onSaved: (policyId?: string) => void;
   disabled: boolean;
 }) {
   const [kind, setKind] = useState(""),
@@ -155,7 +151,9 @@ function CreateRetention({
   return (
     <Grid className="admin-group">
       <Column sm={4} md={8} lg={16}>
-        <h2>Retention configuration</h2>
+        <h2>
+          {policies.length ? "Add a cleanup rule" : "Start with a cleanup rule"}
+        </h2>
         <div className="admin-actions">
           {canPolicy && (
             <Button
@@ -164,33 +162,34 @@ function CreateRetention({
               aria-pressed={kind === "policy"}
               onClick={() => {
                 setKind("policy");
-                setId("");
+                setId(`cleanup-${crypto.randomUUID()}`);
                 setError("");
                 setNotice("");
               }}
             >
-              Create policy
+              Create cleanup rule
             </Button>
           )}
-          {canSchedule && (
+          {canSchedule && policies.length > 0 && (
             <Button
               kind="tertiary"
               disabled={busy || disabled}
               aria-pressed={kind === "schedule"}
               onClick={() => {
                 setKind("schedule");
-                setId("");
+                setId(`schedule-${crypto.randomUUID()}`);
                 setError("");
                 setNotice("");
               }}
             >
-              Create schedule
+              Set up automatic runs
             </Button>
           )}
         </div>
+        {notice && !kind && <p role="status">{notice}</p>}
         {kind && (
           <section aria-label={isPolicy ? "Create policy" : "Create schedule"}>
-            <h3>{isPolicy ? "Create policy" : "Create schedule"}</h3>
+            <h3>{isPolicy ? "New cleanup rule" : "Automatic cleanup"}</h3>
             <form
               className="admin-form"
               onSubmit={async (e) => {
@@ -245,11 +244,12 @@ function CreateRetention({
                     );
                   setNotice(
                     isPolicy
-                      ? "Policy saved. Preview it before running retention."
+                      ? "Rule saved. Preview its effect before applying it."
                       : "Schedule saved in stopped state. Start it when ready.",
                   );
+                  setKind("");
+                  onSaved(isPolicy ? id : undefined);
                   setId("");
-                  onSaved();
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -257,20 +257,11 @@ function CreateRetention({
                 }
               }}
             >
-              <TextInput
-                id="config-id"
-                labelText={isPolicy ? "Policy ID" : "Schedule ID"}
-                required
-                pattern="[A-Za-z0-9_.:-]+"
-                maxLength={128}
-                value={id}
-                onChange={(e) => setId(e.target.value)}
-              />
               {isPolicy ? (
                 <>
                   <TextInput
                     id="policy-name"
-                    labelText="Policy name"
+                    labelText="Rule name"
                     required
                     maxLength={200}
                     value={name}
@@ -278,7 +269,7 @@ function CreateRetention({
                   />
                   <TextInput
                     id="policy-age"
-                    labelText="Memory age in days"
+                    labelText="Older than (days)"
                     type="number"
                     min={0}
                     step={1}
@@ -288,16 +279,22 @@ function CreateRetention({
                   />
                   <Select
                     id="policy-action"
-                    labelText="Action on matching memories"
+                    labelText="What should happen?"
                     value={action}
                     onChange={(e) => setAction(e.target.value)}
                   >
                     <SelectItem value="flag" text="Flag for review" />
-                    <SelectItem value="delete" text="Delete" />
+                    <SelectItem value="delete" text="Permanently delete" />
                   </Select>
                   <p>
-                    Applies to all memory types. Saving does not run retention.
-                    The service can replace an existing policy with the same ID.
+                    Memories created more than {days || "…"} days ago will be{" "}
+                    {action === "delete"
+                      ? "permanently deleted"
+                      : "flagged for review"}{" "}
+                    when this rule runs. This applies to all users and all
+                    memory types in this shared memory store. Age is measured
+                    from creation, not last use. Saving changes no memories;
+                    preview comes next.
                   </p>
                 </>
               ) : (
@@ -380,7 +377,11 @@ function CreateRetention({
               )}
               {notice && <p role="status">{notice}</p>}
               <Button type="submit" disabled={busy || disabled}>
-                {busy ? "Saving…" : "Save configuration"}
+                {busy
+                  ? "Saving…"
+                  : isPolicy
+                    ? "Save rule"
+                    : "Save automatic run"}
               </Button>
               <Button
                 type="button"
@@ -410,6 +411,7 @@ export function Admin({
   const [panel, setPanel] = useState(0);
   const [selectedOwner, setSelectedOwner] = useState("");
   const [configuration, setConfiguration] = useState("retention");
+  const [preferredPolicyId, setPreferredPolicyId] = useState("");
   const [reportPolicyId, setReportPolicyId] = useState<string | null>(null);
   const [editPolicy, setEditPolicy] = useState<Row | null>(null);
   const [editProfile, setEditProfile] = useState<Row | null>(null);
@@ -834,146 +836,39 @@ export function Admin({
           aria-label="Memory administration"
           contained
         >
-          <Tab>Overview</Tab>
+          <Tab>Status</Tab>
           <Tab
             disabled={!can("admin_list_memories") && !can("admin_list_users")}
           >
-            Users
+            Help a user
           </Tab>
-          <Tab>Configuration</Tab>
-          <Tab>Retention activity</Tab>
+          <Tab>Keep &amp; remove memories</Tab>
         </TabList>
         <TabPanels>
           <TabPanel className="admin-panel">
-            <Grid className="admin-overview">
-              <Column sm={4} md={8} lg={10}>
-                <h2>Memory setting</h2>
-                {!loading && (
-                  <Preferences api={api} capabilities={capabilities} admin />
-                )}
-                {!can("read_memory_preferences") && (
-                  <p>Application setting is not available with this access.</p>
-                )}
-                <h2>Saved memories</h2>
-                {errors.admin_list_memories ? (
-                  <p role="alert">Stored records could not be loaded.</p>
-                ) : data.admin_list_memories ? (
-                  <>
-                    <p>
-                      {data.admin_list_memories.total} saved{" "}
-                      {data.admin_list_memories.total === 1
-                        ? "memory"
-                        : "memories"}
-                      {data.admin_list_memories.truncated
-                        ? " · Scan limit reached"
-                        : ""}
-                      .
-                    </p>
-                    <div className="admin-actions">
-                      {Array.from(
-                        new Set<string>(
-                          (data.admin_list_memories.items || [])
-                            .map((m: Row) => m.owner)
-                            .filter(Boolean),
-                        ),
-                      )
-                        .slice(0, 6)
-                        .map((owner) => (
-                          <Button
-                            key={owner}
-                            kind="ghost"
-                            onClick={() => {
-                              setSelectedOwner(owner);
-                              setPanel(1);
-                            }}
-                          >
-                            View records for {owner}
-                          </Button>
-                        ))}
-                    </div>
-                  </>
-                ) : (
-                  <p>
-                    {loading
-                      ? "Loading stored records…"
-                      : "Inventory is not available with this access."}
-                  </p>
-                )}
-                <h2>Recent memory cleanup</h2>
-                {loading ? (
-                  <p role="status">Checking reported activity…</p>
-                ) : (
-                  <>
-                    {errors.list_retention_jobs ? (
-                      <p role="alert">
-                        Retention activity could not be loaded:{" "}
-                        {errors.list_retention_jobs}
-                      </p>
-                    ) : data.list_retention_jobs ? (
-                      <>
-                        <p>
-                          {data.list_retention_jobs.items?.length || 0} cleanup
-                          runs shown.
-                        </p>
-                        {(data.list_retention_jobs.items || [])
-                          .filter((j: Row) =>
-                            ["failed", "interrupted", "cancelling"].includes(
-                              j.status,
-                            ),
-                          )
-                          .map((j: Row) => (
-                            <p key={j.job_id}>
-                              {j.status} · {j.job_id}
-                            </p>
-                          ))}
-                        <Button kind="ghost" onClick={() => setPanel(3)}>
-                          Review retention activity
-                        </Button>
-                      </>
-                    ) : (
-                      <p>
-                        Retention activity is not available with this access.
-                      </p>
-                    )}
-                    <p className="admin-caption">
-                      Choose a user to check whether their conversations reached
-                      Evolve and finished processing.
-                    </p>
-                  </>
-                )}
-              </Column>
-              <Column sm={4} md={8} lg={6}>
-                <section className="admin-next-task">
-                  <h2>A user reports a problem</h2>
-                  <p>
-                    Check their memory settings and find out what happened to a
-                    conversation.
-                  </p>
-                  <Button
-                    kind="tertiary"
-                    disabled={
-                      !can("admin_list_memories") && !can("admin_list_users")
-                    }
-                    onClick={() => {
-                      setSelectedOwner("");
-                      setPanel(1);
-                    }}
-                  >
-                    Find a user
-                  </Button>
-                </section>
-                <section className="admin-next-task">
-                  <h2>Change what is kept</h2>
-                  <p>
-                    Review learning configuration and preview retention before
-                    applying it.
-                  </p>
-                  <Button kind="tertiary" onClick={() => setPanel(2)}>
-                    Configure memory
-                  </Button>
-                </section>
-              </Column>
-            </Grid>
+            <AdminStatus
+              api={api}
+              capabilities={capabilities}
+              data={data}
+              errors={errors}
+              loading={loading}
+              onHelp={(owner = "") => {
+                setSelectedOwner(owner);
+                setPanel(1);
+              }}
+              onKeep={() => {
+                setConfiguration("retention");
+                setPanel(2);
+              }}
+              onHistory={() => {
+                setConfiguration("activity");
+                setPanel(2);
+              }}
+              onSettings={() => {
+                setConfiguration("learning");
+                setPanel(2);
+              }}
+            />
           </TabPanel>
           <TabPanel className="admin-panel">
             {panel === 1 &&
@@ -983,8 +878,7 @@ export function Admin({
                   api={api}
                   initialOwner={selectedOwner}
                   onConfigure={() => {
-                    setConfiguration("learning");
-                    setPanel(2);
+                    setPanel(0);
                   }}
                 />
               ) : (
@@ -1004,7 +898,15 @@ export function Admin({
                     aria-pressed={configuration === "retention"}
                     onClick={() => setConfiguration("retention")}
                   >
-                    Retention
+                    Cleanup rules
+                  </Button>
+                  <Button
+                    kind="ghost"
+                    className="configuration-choice"
+                    aria-pressed={configuration === "activity"}
+                    onClick={() => setConfiguration("activity")}
+                  >
+                    Cleanup history
                   </Button>
                   <Button
                     kind="ghost"
@@ -1012,7 +914,7 @@ export function Admin({
                     aria-pressed={configuration === "learning"}
                     onClick={() => setConfiguration("learning")}
                   >
-                    Learning and protections
+                    Processing settings
                   </Button>
                 </div>
               </Column>
@@ -1031,6 +933,7 @@ export function Admin({
                 {!errors.list_retention_policies &&
                   !errors.list_retention_schedules && (
                     <RetentionWorkspace
+                      preferredPolicyId={preferredPolicyId}
                       policies={data.list_retention_policies?.items || []}
                       schedules={data.list_retention_schedules?.items || []}
                       capabilities={capabilities}
@@ -1048,20 +951,68 @@ export function Admin({
                   capabilities={capabilities}
                   policies={data.list_retention_policies?.items || []}
                   disabled={busy || loading}
-                  onSaved={() => {
+                  onSaved={(policyId) => {
+                    if (policyId) setPreferredPolicyId(policyId);
                     setReport(null);
                     setLoading(true);
                     setRevision((n) => n + 1);
                   }}
                 />
               </>
+            ) : configuration === "activity" ? (
+              <>
+                {!loading &&
+                [
+                  "list_retention_candidates",
+                  "list_retention_jobs",
+                  "retention_audit",
+                ].some(can) &&
+                [
+                  "list_retention_candidates",
+                  "list_retention_jobs",
+                  "retention_audit",
+                ]
+                  .filter(can)
+                  .every(
+                    (op) =>
+                      data[op] && !errors[op] && !(data[op].items || []).length,
+                  ) ? (
+                  <Grid className="admin-empty">
+                    <Column sm={4} md={8} lg={16}>
+                      <h2>No cleanup activity yet</h2>
+                      <p>
+                        Completed runs and memories flagged for review will
+                        appear here.
+                      </p>
+                      <Button
+                        kind="tertiary"
+                        onClick={() => {
+                          setConfiguration("retention");
+                          setPanel(2);
+                        }}
+                      >
+                        Review what to keep
+                      </Button>
+                    </Column>
+                  </Grid>
+                ) : (
+                  renderSections([
+                    "list_retention_candidates",
+                    "list_retention_jobs",
+                    "retention_audit",
+                  ])
+                )}
+              </>
             ) : (
               <>
                 <Grid>
                   <Column sm={4} md={8} lg={16}>
                     <p>
-                      Profiles available to this account. A listed profile is
-                      not necessarily the application's default.
+                      These are available processing profiles. This view does
+                      not report the application's selected profile or when it
+                      sends conversations for learning. Ask the application
+                      maintainer to check those settings in the agent
+                      integration.
                     </p>
                   </Column>
                 </Grid>
@@ -1072,52 +1023,9 @@ export function Admin({
               </>
             )}
           </TabPanel>
-          <TabPanel className="admin-panel">
-            {!loading &&
-            [
-              "list_retention_candidates",
-              "list_retention_jobs",
-              "retention_audit",
-            ].some(can) &&
-            [
-              "list_retention_candidates",
-              "list_retention_jobs",
-              "retention_audit",
-            ]
-              .filter(can)
-              .every(
-                (op) =>
-                  data[op] && !errors[op] && !(data[op].items || []).length,
-              ) ? (
-              <Grid className="admin-empty">
-                <Column sm={4} md={8} lg={16}>
-                  <h2>No cleanup activity yet</h2>
-                  <p>
-                    Completed runs and memories flagged for review will appear
-                    here.
-                  </p>
-                  <Button
-                    kind="tertiary"
-                    onClick={() => {
-                      setConfiguration("retention");
-                      setPanel(2);
-                    }}
-                  >
-                    Review what to keep
-                  </Button>
-                </Column>
-              </Grid>
-            ) : (
-              renderSections([
-                "list_retention_candidates",
-                "list_retention_jobs",
-                "retention_audit",
-              ])
-            )}
-          </TabPanel>
         </TabPanels>
       </Tabs>
-      {collection && panel === 3 && (
+      {collection && panel === 2 && configuration === "activity" && (
         <section className="admin-extra" role="status">
           <h2>Collection result</h2>
           <p>
@@ -1129,7 +1037,7 @@ export function Admin({
           </p>
         </section>
       )}
-      {job && panel === 3 && (
+      {job && panel === 2 && configuration === "activity" && (
         <section className="admin-extra">
           <h2>Job {job.job_id}</h2>
           <p>
@@ -1167,7 +1075,13 @@ export function Admin({
         open={!!pending}
         danger
         modalHeading={pending?.heading || "Confirm change"}
-        primaryButtonText={busy ? "Applying…" : "Confirm"}
+        primaryButtonText={
+          busy
+            ? "Applying…"
+            : pending?.op === "change_retention_schedule"
+              ? `${pending.body.action === "start" ? "Start" : pending.body.action === "stop" ? "Stop" : "Delete"} automatic cleanup`
+              : "Confirm"
+        }
         secondaryButtonText="Cancel"
         primaryButtonDisabled={busy}
         onRequestClose={() => {

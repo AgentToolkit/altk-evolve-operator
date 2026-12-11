@@ -120,7 +120,7 @@ const guidance: Record<string, [string, string]> = {
   ],
   submission_memory_disabled: [
     "Memory was off when processing was attempted.",
-    "Check the memory settings above before starting a new conversation.",
+    "Review the current memory settings below, then ask the user to start a new conversation. Turning memory on now does not change the recorded outcome of this attempt.",
   ],
   completed_with_results: [
     "The reported memories are still saved.",
@@ -160,6 +160,11 @@ export function UserDiagnostics({
   const [listBusy, setListBusy] = useState(true);
   const [selected, setSelected] = useState(initialOwner);
   const [conversation, setConversation] = useState("");
+  const historyScope = `${selected}:${conversation}`;
+  const [historyWindow, setHistoryWindow] = useState({ scope: "", limit: 20 });
+  const historyLimit =
+    historyWindow.scope === historyScope ? historyWindow.limit : 20;
+  const [openHistoryScope, setOpenHistoryScope] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
   const [copyNotice, setCopyNotice] = useState("");
@@ -221,7 +226,7 @@ export function UserDiagnostics({
       "/actions/admin_read_user_diagnostics",
       {
         user_id: selected,
-        limit: 20,
+        limit: historyLimit,
         ...(conversation ? { conversation_id: conversation } : {}),
       },
       controller.signal,
@@ -242,7 +247,7 @@ export function UserDiagnostics({
         if (!controller.signal.aborted) setDetailBusy(false);
       });
     return () => controller.abort();
-  }, [api, selected, conversation, revision]);
+  }, [api, selected, conversation, revision, historyLimit]);
   const scopedText = (value: string) =>
     conversation
       ? value
@@ -264,6 +269,45 @@ export function UserDiagnostics({
       (finding) =>
         !["application_memory_off", "user_memory_off"].includes(finding.code),
     ) || [];
+  const latestJob = diagnosis?.jobs[0];
+  // Historical failures explain a reported conversation; present settings cannot
+  // establish what was enabled when that conversation was submitted.
+  const historicalProblem =
+    historyFindings.find(
+      (finding) => finding.code === "submission_memory_disabled",
+    ) ||
+    historyFindings.find((finding) =>
+      [
+        "failed",
+        "cancelled",
+        "expired",
+        "submission_memory_disabled",
+        "results_missing",
+        "results_withdrawn",
+        "results_pending_evidence",
+        "result_presence_unknown",
+      ].includes(finding.code),
+    );
+  const leadingFinding =
+    historicalProblem || preferenceFindings[0] || historyFindings[0];
+  const otherFindings =
+    diagnosis?.findings.filter((finding) => finding !== leadingFinding) || [];
+  const checkpointResults = !latestJob
+    ? "Not known — no processing record to check."
+    : latestJob.result_count === 0
+      ? "No new memories were reported."
+      : latestJob.present_result_count == null
+        ? "Not known — current availability was not fully checked."
+        : `${latestJob.present_result_count} currently present · ${latestJob.missing_result_count ?? "Unknown"} missing. Evidence: ${
+            (
+              {
+                verified: "checked",
+                pending_evidence: "still being checked",
+                withdrawn: "withdrawn",
+                mixed: "some results need review",
+              } as Record<string, string>
+            )[latestJob.result_status || ""] || "not reported"
+          }.`;
   const supportSummary = diagnosis
     ? [
         `Checked at: ${checkedAt}`,
@@ -294,10 +338,10 @@ export function UserDiagnostics({
     >
       <Grid className="user-diagnostics-lookup">
         <Column sm={4} md={8} lg={16}>
-          <h2>Find a user</h2>
+          <h2>Why are memories missing?</h2>
           <p>
-            Choose an account to check why new memories may be missing.
-            Conversations and memory content stay private.
+            Start with the conversation where memories were expected, or choose
+            an account. Conversations and memory content stay private.
           </p>
           <form
             className="user-diagnostics-search"
@@ -315,7 +359,7 @@ export function UserDiagnostics({
             <TextInput
               id="user-lookup"
               labelText="Account ID or conversation reference"
-              helperText="Search an account ID, paste a conversation link, or enter a complete conversation reference."
+              helperText="Paste the conversation link or reference. You can also search by account ID."
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -482,73 +526,131 @@ export function UserDiagnostics({
               {detailError && <p role="alert">{detailError}</p>}
               {diagnosis && (
                 <>
-                  <dl className="user-diagnostics-settings">
-                    <div>
-                      <dt>Application memory</dt>
-                      <dd>
-                        {diagnosis.preferences.instance_enabled ? "On" : "Off"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Personal memory</dt>
-                      <dd>
-                        {diagnosis.preferences.user_enabled ? "On" : "Off"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Saved memories</dt>
-                      <dd>{diagnosis.memory_count}</dd>
-                    </div>
-                  </dl>
-                  <div className="user-diagnostics-next">
-                    <h4>What to do next</h4>
-                    {preferenceFindings.length > 0 && (
-                      <ol className="user-diagnostics-priorities">
-                        {preferenceFindings.map((finding, index) => (
-                          <li key={finding.code}>
-                            <p>
-                              <strong>
-                                {index === 0 ? "First: " : "Then: "}
-                                {guidance[finding.code][0]}
-                              </strong>
-                            </p>
-                            <p>{guidance[finding.code][1]}</p>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                    {preferenceFindings.length > 0 &&
-                      historyFindings.length > 0 && (
-                        <h4>What happened during processing</h4>
-                      )}
-                    {historyFindings.map((finding) => (
-                      <div key={finding.code}>
-                        <p>
-                          <strong>
-                            {scopedText(
-                              guidance[finding.code]?.[0] || finding.message,
-                            )}
-                          </strong>
-                        </p>
-                        <p>
-                          {scopedText(
-                            guidance[finding.code]?.[1] || finding.next_action,
-                          )}
-                        </p>
-                      </div>
-                    ))}
-                    {!diagnosis.findings.length && (
-                      <p>
-                        No explanation was reported. Ask the user for a recent
-                        conversation link and paste it above.
-                      </p>
-                    )}
+                  <section
+                    className="user-diagnostics-next"
+                    aria-label="Conclusion and next step"
+                  >
+                    <h4>
+                      {leadingFinding
+                        ? scopedText(
+                            guidance[leadingFinding.code]?.[0] ||
+                              leadingFinding.message,
+                          )
+                        : "We cannot explain the missing memories yet."}
+                    </h4>
+                    <p className="user-diagnostics-evidence-scope">
+                      {conversation
+                        ? "This conversation’s recorded processing"
+                        : "Latest recorded processing for this account"}
+                      {latestJob
+                        ? ` · ${when(latestJob.finished_at || latestJob.accepted_at)}`
+                        : " · No processing record found"}
+                      . Past processing does not confirm that new conversations
+                      are working now.
+                    </p>
+                    <p>
+                      <strong>Next step</strong>
+                    </p>
+                    <p>
+                      {leadingFinding
+                        ? scopedText(
+                            guidance[leadingFinding.code]?.[1] ||
+                              leadingFinding.next_action,
+                          )
+                        : "Ask the user for the conversation link and check it here. If it is still unexplained, copy the support summary for the person who maintains the application."}
+                    </p>
                     {!diagnosis.preferences.instance_enabled && onConfigure && (
                       <Button kind="tertiary" onClick={onConfigure}>
                         Review application settings
                       </Button>
                     )}
-                  </div>
+                  </section>
+                  <section
+                    aria-label="Evidence checkpoints"
+                    className="user-diagnostics-checkpoints"
+                  >
+                    <h4>What we checked</h4>
+                    <p className="user-diagnostics-evidence-scope">
+                      These checks show what was learned, not what the agent
+                      used. For an incorrect answer, ask the user for the
+                      conversation link and the application maintainer for its
+                      memory-use trace.
+                    </p>
+                    <ol>
+                      <li>
+                        <strong>Memory allowed now</strong>
+                        <p>
+                          Application memory:{" "}
+                          {diagnosis.preferences.instance_enabled
+                            ? "On"
+                            : "Off"}{" "}
+                          · Personal memory:{" "}
+                          {diagnosis.preferences.user_enabled ? "On" : "Off"}.
+                        </p>
+                        <p className="user-diagnostics-evidence-scope">
+                          These are current settings, not proof of settings when
+                          the conversation happened.
+                        </p>
+                      </li>
+                      <li>
+                        <strong>Conversation received</strong>
+                        <p>
+                          {latestJob
+                            ? `A processing request was recorded${latestJob.accepted_at ? ` on ${when(latestJob.accepted_at)}` : "; its received time was not recorded"}.`
+                            : "Not found in the returned processing records. This does not prove that the user did not have a conversation."}
+                        </p>
+                      </li>
+                      <li>
+                        <strong>Processing finished</strong>
+                        <p>
+                          {latestJob
+                            ? outcome(latestJob)
+                            : "Not known — no processing record to check."}
+                        </p>
+                      </li>
+                      <li>
+                        <strong>Results still saved</strong>
+                        <p>{checkpointResults}</p>
+                        <p className="user-diagnostics-evidence-scope">
+                          {diagnosis.memory_count} saved memories across this
+                          account. This total does not establish what happened
+                          in a particular conversation.
+                        </p>
+                      </li>
+                    </ol>
+                  </section>
+                  {otherFindings.length > 0 && (
+                    <details className="user-diagnostics-disclosure">
+                      <summary>Other findings ({otherFindings.length})</summary>
+                      <p>
+                        Processing findings describe the latest recorded attempt
+                        {latestJob
+                          ? ` · ${when(latestJob.finished_at || latestJob.accepted_at)}`
+                          : ""}
+                        {latestJob?.conversation_id
+                          ? ` · Conversation: ${latestJob.conversation_id}`
+                          : ""}
+                        . Memory settings describe now.
+                      </p>
+                      {otherFindings.map((finding) => (
+                        <div key={finding.code}>
+                          <p>
+                            <strong>
+                              {scopedText(
+                                guidance[finding.code]?.[0] || finding.message,
+                              )}
+                            </strong>
+                          </p>
+                          <p>
+                            {scopedText(
+                              guidance[finding.code]?.[1] ||
+                                finding.next_action,
+                            )}
+                          </p>
+                        </div>
+                      ))}
+                    </details>
+                  )}
                   <div className="user-diagnostics-support-actions">
                     <Button
                       kind="tertiary"
@@ -572,66 +674,108 @@ export function UserDiagnostics({
                       View support details
                     </Button>
                   </div>
-                  <h4>
-                    {conversation
-                      ? "Processing for this conversation"
-                      : "Recent memory processing"}
-                  </h4>
-                  {diagnosis.jobs.length === 0 ? (
-                    <p>No processing requests found for this account.</p>
-                  ) : (
-                    <ol className="user-diagnostics-history">
-                      {diagnosis.jobs.map((job) => (
-                        <li key={job.job_id}>
-                          <p>
-                            <strong>{outcome(job)}</strong>
-                          </p>
-                          <p>{when(job.finished_at || job.accepted_at)}</p>
-                          {job.result_count != null && job.result_count > 0 && (
-                            <p>
-                              {(
-                                {
-                                  verified: "Evidence checked",
-                                  pending_evidence:
-                                    "Evidence still being checked",
-                                  withdrawn: "Results withdrawn",
-                                  mixed: "Some results still need review",
-                                } as Record<string, string>
-                              )[job.result_status || ""] ||
-                                "Evidence status not reported"}
+                  <details
+                    className="user-diagnostics-disclosure"
+                    key={historyScope}
+                    open={openHistoryScope === historyScope}
+                    onToggle={(event) =>
+                      setOpenHistoryScope(
+                        event.currentTarget.open ? historyScope : null,
+                      )
+                    }
+                  >
+                    <summary>
+                      {conversation
+                        ? "Processing history for this conversation"
+                        : "Browse recorded conversations"}{" "}
+                      ({diagnosis.jobs.length})
+                    </summary>
+                    {diagnosis.jobs.length === 0 ? (
+                      <p>No processing requests found in this check.</p>
+                    ) : (
+                      <ol className="user-diagnostics-history">
+                        {diagnosis.jobs.map((job) => (
+                          <li key={job.job_id} className="user-processing-row">
+                            <p className="user-processing-outcome">
+                              <strong>{outcome(job)}</strong>
                             </p>
-                          )}
-                          {job.present_result_count != null && (
-                            <p>
-                              {job.present_result_count} currently present ·{" "}
-                              {job.missing_result_count ?? "Unknown"} missing
+                            <p className="user-processing-date">
+                              Received: {when(job.accepted_at)} · Finished:{" "}
+                              {when(job.finished_at)}
                             </p>
-                          )}
-                          {job.conversation_id && (
-                            <>
-                              <p>
-                                Conversation: {job.conversation_id.length > 20 ? `${job.conversation_id.slice(0, 12)}…` : job.conversation_id}
-                              </p>
-                              {!conversation && (
-                                <Button
-                                  kind="ghost"
-                                  aria-label={`Check this conversation: ${job.conversation_id}`}
-                                  onClick={() =>
-                                    setConversation(job.conversation_id!)
-                                  }
-                                >
-                                  Check this conversation
-                                </Button>
+                            {job.result_count != null &&
+                              job.result_count > 0 && (
+                                <p>
+                                  {(
+                                    {
+                                      verified: "Evidence checked",
+                                      pending_evidence:
+                                        "Evidence still being checked",
+                                      withdrawn: "Results withdrawn",
+                                      mixed: "Some results still need review",
+                                    } as Record<string, string>
+                                  )[job.result_status || ""] ||
+                                    "Evidence status not reported"}
+                                </p>
                               )}
-                            </>
-                          )}
-                        </li>
+                            {job.present_result_count != null && (
+                              <p>
+                                {job.present_result_count} currently present ·{" "}
+                                {job.missing_result_count ?? "Unknown"} missing
+                              </p>
+                            )}
+                            {job.conversation_id && (
+                              <>
+                                <p className="user-processing-reference">
+                                  Conversation: {job.conversation_id}
+                                </p>
+                                {!conversation && (
+                                  <Button
+                                    kind="ghost"
+                                    aria-label={`Check this conversation: ${job.conversation_id}`}
+                                    onClick={() =>
+                                      setConversation(job.conversation_id!)
+                                    }
+                                  >
+                                    Check this conversation
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    {diagnosis.truncated &&
+                      diagnosis.jobs.length >= historyLimit &&
+                      (historyLimit < 100 ? (
+                        <Button
+                          kind="tertiary"
+                          disabled={detailBusy}
+                          onClick={() => {
+                            setOpenHistoryScope(historyScope);
+                            setHistoryWindow({
+                              scope: historyScope,
+                              limit: Math.min(historyLimit + 20, 100),
+                            });
+                          }}
+                        >
+                          Load older processing records
+                        </Button>
+                      ) : (
+                        <p>
+                          Showing the latest 100 processing records. To
+                          investigate an older request, search for its specific
+                          conversation link or complete reference above.
+                        </p>
                       ))}
-                    </ol>
-                  )}
-                  {diagnosis.truncated && (
-                    <p>Only recent processing is shown.</p>
-                  )}
+                    {diagnosis.truncated && (
+                      <p>
+                        Some processing history or evidence checks may be
+                        incomplete.
+                      </p>
+                    )}
+                  </details>
                 </>
               )}
             </section>

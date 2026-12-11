@@ -53,7 +53,11 @@ function RuleSummary({ rule }: { rule: Row }) {
   return (
     <li className="retention-rule">
       <p>
-        <strong>{rule.name || "Unnamed rule"}.</strong>{" "}
+        {rule.name && rule.name !== "age-limit" && (
+          <>
+            <strong>{rule.name}.</strong>{" "}
+          </>
+        )}
         {rule.action === "flag"
           ? "Flag"
           : rule.action === "delete"
@@ -89,6 +93,7 @@ function RuleSummary({ rule }: { rule: Row }) {
   );
 }
 export function RetentionWorkspace({
+  preferredPolicyId,
   policies,
   schedules,
   capabilities,
@@ -100,6 +105,7 @@ export function RetentionWorkspace({
   report,
   reportPolicyId,
 }: {
+  preferredPolicyId?: string;
   policies: Row[];
   schedules: Row[];
   capabilities: Capabilities;
@@ -112,6 +118,13 @@ export function RetentionWorkspace({
   reportPolicyId: string | null;
 }) {
   const [selectedId, setSelectedId] = useState("");
+  const [showReferences, setShowReferences] = useState(false);
+  useEffect(() => {
+    if (preferredPolicyId) setSelectedId(preferredPolicyId);
+  }, [preferredPolicyId]);
+  useEffect(() => {
+    setShowReferences(false);
+  }, [selectedId, report]);
   const [management, setManagement] = useState<"policy" | "schedules" | null>(
     null,
   );
@@ -152,18 +165,32 @@ export function RetentionWorkspace({
     <Grid className="admin-group retention-workspace">
       <Column sm={4} md={8} lg={16}>
         <h2>Decide what to keep</h2>
-        <p>Review a policy and preview its effect before applying it.</p>
         <p>
-          Editing a policy affects other applications and schedules that use it.
+          Remove older information deliberately, or flag it for review first.
+        </p>
+        <ol className="cleanup-steps" aria-label="Cleanup workflow">
+          <li>
+            <span>1</span> Choose a rule
+          </li>
+          <li>
+            <span>2</span> Preview affected memories
+          </li>
+          <li>
+            <span>3</span> Apply or automate
+          </li>
+        </ol>
+        <p className="admin-caption">
+          Rules apply across this shared memory store. Editing an existing rule
+          also changes automatic runs that use it.
         </p>
         {loading && <p role="status">Loading retention configuration…</p>}
       </Column>
       <Column sm={4} md={3} lg={5}>
-        <h3>Policies</h3>
+        <h3>Cleanup rules</h3>
         {!loading && !policies.length && (
           <p>
             {can("list_retention_policies")
-              ? "No policies reported. Create one below to define what to keep."
+              ? "No cleanup rules are reported. Create your first rule below."
               : "Policy listing is not available with your current access."}
           </p>
         )}
@@ -236,7 +263,7 @@ export function RetentionWorkspace({
                   const d = schedule.definition || {};
                   return (
                     <li key={schedule.schedule_id}>
-                      <strong>{schedule.schedule_id}</strong> ·{" "}
+                      <strong>{cadence(schedule.definition?.spec)}</strong> ·{" "}
                       {d.spec?.suspend === true
                         ? "Stopped"
                         : d.spec?.suspend === false
@@ -250,7 +277,7 @@ export function RetentionWorkspace({
                           : "Mode unknown"}
                       <p>
                         {d.spec?.suspend === true
-                          ? "No automatic runs."
+                          ? "Stopped. It will not run until you start it."
                           : d.dry_run === true
                             ? "Previews automatically without changing memories."
                             : d.dry_run === false
@@ -259,9 +286,6 @@ export function RetentionWorkspace({
                         {d.dry_run === true && d.spec?.suspend === true
                           ? "Preview mode changes no memories when started."
                           : ""}
-                      </p>
-                      <p className="retention-schedule-cadence">
-                        {cadence(d.spec)}
                       </p>
                     </li>
                   );
@@ -313,19 +337,32 @@ export function RetentionWorkspace({
                     </div>
                   ))}
                 </dl>
-                {["flagged", "deleted", "skipped"].flatMap((key) =>
-                  (Array.isArray(selectedReport[key])
-                    ? selectedReport[key]
-                    : []
-                  ).map((item: Row, index: number) => (
-                    <p key={`${key}-${index}`}>
-                      <code>{item.entity_id}</code> · {item.outcome || key} ·{" "}
-                      {item.reason || item.rule || "Reason not reported"}
-                    </p>
-                  )),
-                )}
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  aria-expanded={showReferences}
+                  onClick={() => setShowReferences(!showReferences)}
+                >
+                  {showReferences
+                    ? "Hide record references"
+                    : "Show affected record references"}
+                </Button>
+                {showReferences &&
+                  ["flagged", "deleted", "skipped"].flatMap((key) =>
+                    (Array.isArray(selectedReport[key])
+                      ? selectedReport[key]
+                      : []
+                    ).map((item: Row, index: number) => (
+                      <p key={`${key}-${index}`}>
+                        <code>{item.entity_id}</code> · {item.outcome || key} ·{" "}
+                        {item.reason || item.rule || "Reason not reported"}
+                      </p>
+                    )),
+                  )}
                 <p className="admin-caption">
-                  The number of evaluated records is not reported.
+                  {selectedReport.dry_run ? "No memories changed. " : ""}The
+                  service does not report how many records it checked, so these
+                  counts are not a complete inventory.
                 </p>
                 {selectedReport.dry_run && !previewReady && (
                   <p>
@@ -475,7 +512,7 @@ export function RetentionWorkspace({
               <ul>
                 {schedules.map((schedule) => (
                   <li key={schedule.schedule_id}>
-                    <strong>{schedule.schedule_id}</strong> · Policy{" "}
+                    <strong>{cadence(schedule.definition?.spec)}</strong> · Rule{" "}
                     {schedule.definition?.policy_id || "not reported"} ·{" "}
                     {schedule.definition?.spec?.suspend === true
                       ? "Stopped"
@@ -523,8 +560,7 @@ export function RetentionWorkspace({
             {related.map((schedule) => (
               <div key={schedule.schedule_id}>
                 <p>
-                  <strong>{schedule.schedule_id}</strong> · Revision{" "}
-                  {schedule.revision || "not reported"}
+                  <strong>{cadence(schedule.definition?.spec)}</strong>
                 </p>
                 <div className="admin-actions">
                   {[
@@ -540,7 +576,7 @@ export function RetentionWorkspace({
                       onClick={() =>
                         onConfirm({
                           heading: `${action === "start" ? "Start" : action === "stop" ? "Stop" : "Delete"} schedule?`,
-                          description: `${schedule.schedule_id} · Revision ${schedule.revision}.${action === "start" ? (schedule.definition?.dry_run === true ? " This schedule will only preview impact." : " This schedule will apply policy rules and may permanently delete matching memories.") : action === "stop" ? " Stopping prevents future scheduled runs; review Activity for any jobs already running." : " Remove this schedule; this does not delete memories."}`,
+                          description: `${cadence(schedule.definition?.spec)}.${action === "start" ? (schedule.definition?.dry_run === true ? " This schedule will only preview impact." : " This schedule will apply policy rules and may permanently delete matching memories.") : action === "stop" ? " Stopping prevents future scheduled runs; review Cleanup history for any runs already in progress." : " Remove this schedule; this does not delete memories."}`,
                           op: "change_retention_schedule",
                           body: {
                             schedule_id: schedule.schedule_id,
@@ -555,7 +591,7 @@ export function RetentionWorkspace({
                         : action === "stop"
                           ? "Stop"
                           : "Delete"}{" "}
-                      {schedule.schedule_id}…
+                      automatic cleanup…
                     </Button>
                   ))}
                 </div>

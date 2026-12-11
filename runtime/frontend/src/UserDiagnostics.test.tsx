@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { UserDiagnostics } from "./UserDiagnostics";
 import type { Api } from "./api";
@@ -10,7 +10,7 @@ const detail = {
   jobs: [{ job_id: "request-1", status: "failed", accepted_at: "2026-12-08T10:00:00Z", conversation_id: "conversation-7", result_count: 2, result_status: "pending_evidence", present_result_count: 1, missing_result_count: 1 }],
 };
 describe("user memory support", () => {
-  it("prioritizes application and personal settings ahead of historical missing results", async () => {
+  it("explains missing historical results without attributing them to current settings", async () => {
     const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [] } : {
       ...detail, preferences: { instance_enabled: false, user_enabled: false, effective_enabled: false },
       findings: [
@@ -20,11 +20,13 @@ describe("user memory support", () => {
       ],
     });
     render(<UserDiagnostics api={api as Api} initialOwner="account-42" />);
-    expect(await screen.findByText("First: Application memory is off.")).toBeVisible();
-    expect(screen.getByText("Then: Personal memory is off.")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "What happened during processing" })).toBeVisible();
-    expect(screen.getByText("Some reported memories are no longer in the current records.")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Some reported memories are no longer in the current records." })).toBeVisible();
+    expect(screen.getByText(/These are current settings, not proof/)).toBeVisible();
     expect(screen.getByText(/They can check removal history/)).toBeVisible();
+    expect(screen.getByText("Application memory is off.")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Other findings (2)"));
+    expect(screen.getByText("Application memory is off.")).toBeVisible();
+    expect(screen.getByText("Personal memory is off.")).toBeVisible();
   });
   it("keeps a conversation search scoped and copies safe support references", async () => {
     const writeText = vi.fn(async (_value: string) => {});
@@ -36,11 +38,12 @@ describe("user memory support", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find user" }));
     await screen.findByRole("button", { name: "account-42" });
     expect(api).toHaveBeenCalledWith("/actions/admin_list_users", { query: "conversation-7", limit: 50 }, expect.any(AbortSignal));
-    await screen.findByText("Processing failed");
+    await screen.findByRole("region", { name: "Evidence checkpoints" });
     expect(api).toHaveBeenLastCalledWith("/actions/admin_read_user_diagnostics", { user_id: "account-42", conversation_id: "conversation-7", limit: 20 }, expect.any(AbortSignal));
     expect(screen.getByText("Showing conversation: conversation-7")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Show latest activity" }));
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("/actions/admin_read_user_diagnostics", { user_id: "account-42", limit: 20 }, expect.any(AbortSignal)));
+    fireEvent.click(await screen.findByText("Browse recorded conversations (1)"));
     fireEvent.click(await screen.findByRole("button", { name: "Check this conversation: conversation-7" }));
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("/actions/admin_read_user_diagnostics", { user_id: "account-42", conversation_id: "conversation-7", limit: 20 }, expect.any(AbortSignal)));
     fireEvent.click(await screen.findByRole("button", { name: "Copy support summary" }));
@@ -63,7 +66,9 @@ describe("user memory support", () => {
     fireEvent.click(await screen.findByRole("button", { name: "account-42" }));
     expect(await screen.findByText("Personal memory is off.")).toBeVisible();
     expect(screen.getByText("Ask the user to turn on Memory for me in their memory settings.")).toBeVisible();
-    expect(screen.getByText("Processing failed")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Evidence checkpoints" })).getByText("Processing failed")).toBeVisible();
+    expect(screen.getByText("Conversation: conversation-7")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Browse recorded conversations (1)"));
     expect(screen.getByText("Conversation: conversation-7")).toBeVisible();
     expect(api.mock.calls.map(([path]) => path)).toEqual(["/actions/admin_list_users", "/actions/admin_read_user_diagnostics"]);
   });
@@ -90,4 +95,84 @@ describe("user memory support", () => {
     resolveFirst(detail);
     await waitFor(() => expect(screen.queryByText("Personal memory is off.")).not.toBeInTheDocument());
   });
+  it("dates old success without claiming current health and leaves missing evidence unknown", async () => {
+    const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [] } : {
+      ...detail,
+      preferences: { instance_enabled: true, user_enabled: true, effective_enabled: true },
+      findings: [],
+      jobs: [{ job_id: "old", status: "succeeded", accepted_at: "2020-01-01T10:00:00Z", result_count: 2 }],
+    });
+    render(<UserDiagnostics api={api as Api} initialOwner="account-42" />);
+    expect(await screen.findByRole("heading", { name: "We cannot explain the missing memories yet." })).toBeVisible();
+    expect(screen.getByText(/Past processing does not confirm that new conversations are working now/)).toBeVisible();
+    expect(screen.getByText("Not known — current availability was not fully checked.")).toBeVisible();
+    expect(screen.getByText(/These checks show what was learned, not what the agent used/)).toHaveTextContent("application maintainer for its memory-use trace");
+    expect(within(screen.getByRole("region", { name: "Conclusion and next step" })).getByText(/2020/)).toBeVisible();
+  });
+  it("does not equate an empty processing history with no conversation or failed processing", async () => {
+    const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [] } : { ...detail, jobs: [], findings: [] });
+    render(<UserDiagnostics api={api as Api} initialOwner="account-42" />);
+    expect(await screen.findByText(/This does not prove that the user did not have a conversation/)).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Evidence checkpoints" })).getAllByText("Not known — no processing record to check.")).toHaveLength(2);
+  });
+
+  it("loads older requests in batches, exposes full references, and resets the limit for another account", async () => {
+    const jobs = Array.from({ length: 93 }, (_, index) => ({
+      job_id: `request-${index}`, status: "succeeded", result_count: 1,
+      accepted_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:01:00Z",
+      conversation_id: `conversation-shared-prefix-${index}`,
+    }));
+    const api = vi.fn(async (path: string, body: any) => path.endsWith("admin_list_users")
+      ? { items: [{ user_id: "second", memory_count: 0, learning_job_count: 0 }] }
+      : { ...detail, user_id: body.user_id, findings: [], jobs: body.user_id === "second" ? [] : jobs.slice(0, body.limit), truncated: body.user_id !== "second" && body.limit < jobs.length });
+    render(<UserDiagnostics api={api as Api} initialOwner="account-42" />);
+    fireEvent.click(await screen.findByText("Browse recorded conversations (20)"));
+    expect(screen.getByText("Conversation: conversation-shared-prefix-19")).toBeVisible();
+    expect(screen.queryByText("Conversation: conversation-shared-prefix-20")).not.toBeInTheDocument();
+    for (const limit of [40, 60, 80, 100]) {
+      fireEvent.click(await screen.findByRole("button", { name: "Load older processing records" }));
+      await waitFor(() => expect(api).toHaveBeenLastCalledWith("/actions/admin_read_user_diagnostics", { user_id: "account-42", limit }, expect.any(AbortSignal)));
+      await screen.findByText(`Browse recorded conversations (${Math.min(limit, 93)})`);
+    }
+    expect(screen.getByText("Conversation: conversation-shared-prefix-92")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Load older processing records" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "second" }));
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith("/actions/admin_read_user_diagnostics", { user_id: "second", limit: 20 }, expect.any(AbortSignal)));
+    expect(screen.queryByText("Conversation: conversation-shared-prefix-92")).not.toBeInTheDocument();
+  });
+  it("explains the history cap without requesting more than 100 records", async () => {
+    const api = vi.fn(async (path: string, body: any) => path.endsWith("admin_list_users") ? { items: [] } : {
+      ...detail, findings: [], truncated: true,
+      jobs: Array.from({ length: body.limit }, (_, index) => ({ job_id: `request-${index}`, status: "queued" })),
+    });
+    render(<UserDiagnostics api={api as Api} initialOwner="account-42" />);
+    fireEvent.click(await screen.findByText("Browse recorded conversations (20)"));
+    for (const limit of [40, 60, 80, 100]) {
+      fireEvent.click(await screen.findByRole("button", { name: "Load older processing records" }));
+      await screen.findByText(`Browse recorded conversations (${limit})`);
+    }
+    expect(screen.getByText(/Showing the latest 100 processing records/)).toBeVisible();
+    expect(screen.getByText(/specific conversation link or complete reference above/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Load older processing records" })).not.toBeInTheDocument();
+  });
+
+  it("explains a memory-disabled cancellation before generic cancellation advice while preserving current-on settings", async () => {
+    const api = vi.fn(async (path: string) => path.endsWith("admin_list_users") ? { items: [] } : {
+      ...detail,
+      preferences: { instance_enabled: true, user_enabled: true, effective_enabled: true },
+      jobs: [{ job_id: "cancelled-request", status: "cancelled", error_code: "memory_disabled", accepted_at: "2026-01-01T10:00:00Z", conversation_id: "cancelled-conversation" }],
+      findings: [
+        { code: "cancelled", message: "", next_action: "" },
+        { code: "submission_memory_disabled", message: "", next_action: "" },
+      ],
+    });
+    render(<UserDiagnostics api={api as Api} initialOwner="account-42" />);
+    expect(await screen.findByRole("heading", { name: "Memory was off when processing was attempted." })).toBeVisible();
+    expect(screen.getByText(/Turning memory on now does not change the recorded outcome/)).toBeVisible();
+    expect(screen.getByText("Application memory: On · Personal memory: On.")).toBeVisible();
+    expect(screen.getByText(/Ask the person who maintains the application why the request was cancelled/)).not.toBeVisible();
+    fireEvent.click(screen.getByText("Other findings (1)"));
+    expect(screen.getByText(/Processing findings describe the latest recorded attempt/)).toHaveTextContent("Conversation: cancelled-conversation");
+  });
+
 });

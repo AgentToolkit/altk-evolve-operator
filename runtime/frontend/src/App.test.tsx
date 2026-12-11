@@ -200,7 +200,7 @@ it("navigates to personal memory and disables assistance while preserving inspec
     render(<App />);
     await screen.findByRole("button", { name: "Alpha preference" });
     fireEvent.click(screen.getByRole("button", { name: "Administration" }));
-    expect(await screen.findByRole("tab", { name: "Overview" })).toBeVisible();
+    expect(await screen.findByRole("tab", { name: "Status" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "My memory" }));
     expect(
       await screen.findByRole("heading", { name: "My memory" }),

@@ -96,10 +96,10 @@ describe("memory deletion integration", () => {
   });
 });
 function openConfiguration(learning = false) {
-  fireEvent.click(screen.getByRole("tab", { name: "Configuration" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Keep & remove memories" }));
   if (learning)
     fireEvent.click(
-      screen.getByRole("button", { name: "Learning and protections" }),
+      screen.getByRole("button", { name: "Processing settings" }),
     );
 }
 
@@ -133,12 +133,14 @@ describe("administration integration", () => {
         onMemoryChanged={() => {}}
       />,
     );
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Status" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await screen.findByText("1 saved memory.");
-    fireEvent.click(screen.getByRole("button", { name: "Find a user" }));
+    expect(await screen.findByText(/memory reported/)).toHaveTextContent(
+      "1 memory reported",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Help a user" }));
     expect(screen.getByRole("button", { name: "Find user" })).toBeDisabled();
     expect(api).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText("User ID"), {
@@ -179,7 +181,7 @@ describe("administration integration", () => {
       screen.queryByRole("heading", { name: "Retention policies" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Create policy" }),
+      screen.queryByRole("button", { name: "Create cleanup rule" }),
     ).not.toBeInTheDocument();
   });
   it("previews without applying, then requires explicit confirmation for execution", async () => {
@@ -305,9 +307,13 @@ describe("administration integration", () => {
       await screen.findByRole("button", { name: "Manage schedules…" }),
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Start daily…" }),
+      await screen.findByRole("button", { name: "Start automatic cleanup…" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Start automatic cleanup",
+      }),
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Schedule revision conflict",
     );
@@ -338,21 +344,21 @@ describe("administration integration", () => {
     );
     openConfiguration();
     await screen.findByText("Old memories");
-    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
-    fireEvent.change(screen.getByLabelText("Schedule ID"), {
-      target: { value: "daily" },
-    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up automatic runs" }),
+    );
+    expect(screen.queryByLabelText("Schedule ID")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Policy"), {
       target: { value: "old" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save automatic run" }));
     expect(
       await screen.findByText(
         "Schedule saved in stopped state. Start it when ready.",
       ),
     ).toBeVisible();
     expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", {
-      schedule_id: "daily",
+      schedule_id: expect.stringMatching(/^schedule-[0-9a-f-]{36}$/),
       policy_id: "old",
       expected_revision: 0,
       dry_run: true,
@@ -479,7 +485,7 @@ describe("administration client capacity", () => {
     );
     openConfiguration();
     await screen.findByText(
-      "No policies reported. Create one below to define what to keep.",
+      "No cleanup rules are reported. Create your first rule below.",
     );
     await act(async () =>
       finish({ items: [{ profile_id: "obsolete", revision: 1 }] }),

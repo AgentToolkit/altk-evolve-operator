@@ -1387,11 +1387,184 @@ figcaption {
   }
 }
 
-.back-to-memories { display: none; }
+.back-to-memories {
+  display: none;
+}
 @media (max-width: 1055px) {
-  .workbench .pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .back-to-memories { display: inline-flex; }
+  .workbench .pane-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .back-to-memories {
+    display: inline-flex;
+  }
 }
 
-.activity-job { cursor: pointer; }
-.activity-job:hover { background: theme.$layer-hover-01; }
+.activity-job {
+  cursor: pointer;
+}
+.activity-job:hover {
+  background: theme.$layer-hover-01;
+}
+
+// Task-first administration: a reading surface and a small number of next actions.
+.admin-task-home {
+  padding-block: 1.5rem;
+  row-gap: 1.5rem;
+}
+.admin-task-intro {
+  max-width: 48rem;
+  margin-bottom: 0.5rem;
+}
+.admin-task-intro h2 {
+  font-size: 1.75rem;
+  margin-bottom: 0.75rem;
+}
+.admin-task-intro p {
+  line-height: 1.5;
+  color: theme.$text-secondary;
+}
+.admin-status-sheet {
+  background: theme.$layer-02;
+  padding: 0 1.5rem;
+}
+.admin-status-line {
+  padding-block: 1rem;
+  border-bottom: 1px solid theme.$border-subtle-01;
+}
+.admin-status-line:last-child {
+  border-bottom: 0;
+}
+.admin-status-line h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+.admin-status-line p {
+  line-height: 1.5;
+  margin-bottom: 0.75rem;
+  max-width: 42rem;
+}
+.admin-count strong {
+  font-size: 2rem;
+  font-weight: 400;
+  padding-right: 0.25rem;
+}
+.admin-task-card {
+  background: theme.$layer-02;
+  padding: 1.5rem;
+  margin-bottom: 1rem;
+}
+.admin-task-card h3 {
+  font-size: 1.25rem;
+  margin: 0.5rem 0 0.75rem;
+}
+.admin-task-card p {
+  line-height: 1.5;
+  margin-bottom: 1rem;
+}
+.admin-task-eyebrow {
+  font-size: 0.75rem;
+  color: theme.$text-secondary;
+}
+.admin-known-accounts {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid theme.$border-subtle-01;
+}
+.admin-known-accounts p,
+.admin-settings-link p {
+  font-size: 0.75rem;
+  color: theme.$text-secondary;
+  margin-bottom: 0.25rem;
+}
+.admin-settings-link {
+  padding: 0.5rem 1.5rem;
+}
+.cleanup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap: 1rem 2rem;
+  margin: 1.5rem 0;
+  padding: 0;
+}
+.cleanup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.cleanup-steps span {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid theme.$border-strong-01;
+  border-radius: 50%;
+}
+.retention-policy-summary {
+  background: theme.$layer-02;
+  padding: 1.5rem;
+}
+.retention-policy-summary .admin-report {
+  border-top: 1px solid theme.$border-subtle-01;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+}
+.admin .admin-form {
+  max-width: 42rem;
+}
+.admin .configuration-choice[aria-pressed="true"] {
+  box-shadow: inset 0 -2px theme.$border-interactive;
+}
+
+// Diagnostic evidence is a compact reading surface, not a stack of alerts.
+.user-diagnostics-next {
+  background: theme.$layer-02;
+  border-left: 3px solid theme.$border-interactive;
+  padding: 1.5rem;
+}
+.user-diagnostics-checkpoints ol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+}
+.user-diagnostics-checkpoints li {
+  border-top: 1px solid theme.$border-subtle-01;
+  padding-top: 1rem;
+}
+@media (max-width: 671px) {
+  .user-diagnostics-checkpoints ol {
+    grid-template-columns: 1fr;
+  }
+}
+.user-diagnostics-history .user-processing-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  padding-block: 0.75rem;
+}
+.user-diagnostics-history .user-processing-row p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.user-diagnostics-history .user-processing-reference {
+  grid-column: 1 / -1;
+}
+@media (max-width: 671px) {
+  .user-diagnostics-history .user-processing-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.user-diagnostics-checkpoints ol {
+  padding: 0;
+  list-style: none;
+}
+.user-diagnostics-checkpoints li {
+  margin: 0;
+  padding-inline-start: 0;
+}
