@@ -53,6 +53,8 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
   const [selectedId, setSelectedId] = useState(preferredPolicyId || "");
   const [request, setRequest] = useState<{ fingerprint: string; previousReport: Row | null } | null>(null);
   const attempted = useRef("");
+  const [showUsers, setShowUsers] = useState(false);
+  useEffect(() => setShowUsers(false), [selectedId, report]);
   useEffect(() => { if (preferredPolicyId) setSelectedId(preferredPolicyId); }, [preferredPolicyId]);
   const selected = policies.find(policy => policy.policy_id === selectedId) || policies[0];
   const fingerprint = selected ? JSON.stringify(selected) : "";
@@ -84,7 +86,6 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
     report !== request.previousReport ? report : null;
   const flagged: Row[] = Array.isArray(selectedReport?.flagged) ? selectedReport.flagged : [];
   const deleted: Row[] = Array.isArray(selectedReport?.deleted) ? selectedReport.deleted : [];
-  const skipped: Row[] = Array.isArray(selectedReport?.skipped) ? selectedReport.skipped : [];
   const count = flagged.length + deleted.length;
   const failed = selectedReport && (selectedReport.cancelled || selectedReport.error_count || selectedReport.error);
   const previewReady = selectedReport?.dry_run === true && !failed &&
@@ -107,8 +108,16 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
       affectedGroups.set(key, group);
     }
   }
-  const types = [...new Set([...flagged, ...deleted].map(item => item.entity_type).filter(Boolean))];
-  const noun = types.length === 1 ? plural(types[0], count) : count === 1 ? "memory" : "memories";
+  const breakdown = [...flagged, ...deleted].reduce((counts: Record<string, number>, item) => {
+    const type = item.entity_type || "memory";
+    counts[type] = (counts[type] || 0) + 1;
+    return counts;
+  }, {});
+  const isPreview = selectedReport?.dry_run !== false;
+  const outcome = failed ? isPreview ? "Preview couldn’t finish" : "Cleanup couldn’t finish" : !count ? (selected?.policy?.rules || []).some((rule: Row) => rule.action === "delete") ? "Nothing to remove" : "Nothing to review" :
+    [deleted.length ? `${deleted.length} ${plural("memory", deleted.length)} ${isPreview ? "will be removed" : "removed"}` : "",
+      flagged.length ? `${flagged.length} ${plural("memory", flagged.length)} ${isPreview ? "will be flagged for review" : "flagged for review"}` : ""].filter(Boolean).join(" · ");
+  const warnings = (selectedReport?.warnings?.length ? selectedReport.warnings : selectedReport?.warning_count ? ["Some cleanup checks need attention. Check cleanup history."] : []).filter((warning: string) => warning !== "Some memories have no recorded last-use time.");
   return <Grid narrow className="admin-group retention-workspace retention-simple">
     <Column sm={4} md={3} lg={5}>
       <div className="cleanup-list-heading"><h2>Cleanup rules</h2>
@@ -129,28 +138,26 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
     </Column>
     <Column sm={4} md={5} lg={11}>
       {selected && <section aria-label="Selected cleanup rule" className="cleanup-impact">
-        <div className="cleanup-impact-heading"><h3>Impact</h3><div className="admin-actions">
+        <div className="cleanup-impact-heading"><h3>{isPreview ? "Next cleanup" : "Last cleanup"}</h3><div className="admin-actions">
           {can("write_retention_policy") && <Button kind="ghost" size="sm" disabled={disabled} onClick={() => onEdit(selected)}>Edit rule</Button>}
           {can("delete_retention_policy") && <Button kind="danger--ghost" size="sm" disabled={disabled || related.length > 0}
             onClick={() => onConfirm({ heading: "Remove cleanup rule?", description: "Remove this shared rule. This does not delete memories. Rules used by schedules cannot be removed.", op: "delete_retention_policy", body: { policy_id: selected.policy_id } })}>Remove rule…</Button>}
         </div></div>
-        {selected.enabled !== true && <p>{selected.enabled === false ? "This rule is off. New previews and cleanup runs are blocked. Runs already in progress may continue." : "The rule’s enabled state is not reported."}</p>}
+        {selected.enabled !== true && <p>{selected.enabled === false ? "This rule is off." : "The rule’s enabled state is not reported."}</p>}
         {!canRun && <p>Preview and cleanup are not available with your current access.</p>}
         <div aria-live="polite" aria-busy={busy}>
           {busy && !selectedReport && <p role="status">Checking matching memories…</p>}
           {selectedReport && <>
-            <h4 className="cleanup-impact-count">{selectedReport.dry_run
-              ? `${count} ${noun} ${count === 1 ? "matches" : "match"}. ${deleted.length ? "Nothing has been deleted." : "Nothing will be deleted."}`
-              : `${deleted.length} deleted. ${flagged.length} flagged for review.`}</h4>
-            {failed ? <p role="alert">{selectedReport.cancelled ? "The run was cancelled." : "The run reported errors."} Results may be incomplete.{selectedReport.dry_run ? " Run a successful preview before applying." : " Some memories may have changed. Review the outcomes before retrying."}</p> : null}
-            {!!selectedReport.warning_count && <div className="cleanup-warnings">{(selectedReport.warnings?.length ? selectedReport.warnings : ["A cleanup check reported a warning. Ask your application maintainer to inspect the run."]).map((warning: string, index: number)=><p key={index}>{warning}</p>)}</div>}
-            {selectedReport.dry_run && count > 0 && <p className="admin-caption">{deleted.length ? `${deleted.length} would be permanently deleted${flagged.length ? `; ${flagged.length} would be flagged for review` : ""}.` : "Flagged memories remain stored and available to agents."}</p>}
-            {count > 0 && <div className="table-scroll cleanup-impact-table"><table className="cleanup-records-table">
-              <caption>Affected memories by user</caption><thead><tr><th scope="col">User</th><th scope="col">Memories</th>{flagged.length > 0 && deleted.length > 0 && <th scope="col">Action</th>}</tr></thead>
-              <tbody>{[...affectedGroups.values()].map((group, index) => <tr key={index}><td>{group.owner}</td><td>{group.count} {plural(group.type, group.count)}</td>{flagged.length > 0 && deleted.length > 0 && <td>{group.outcome}</td>}</tr>)}</tbody>
-            </table><p className="admin-caption">Memory text is private to each user.</p></div>}
-            {skipped.length > 0 && <p className="admin-caption">{skipped.length} skipped and kept.</p>}
-            {!count && !failed && <p>No memories need cleanup under this rule.</p>}
+            <h4 className="cleanup-impact-count">{outcome}</h4>
+            {failed ? <p role="alert">{isPreview ? "Try refreshing the preview." : "Some memories may have changed. Check cleanup history before retrying."}</p> : count > 0 ? <p className="admin-caption">{Object.entries(breakdown).map(([type, amount]) => `${amount} ${plural(type, amount)}`).join(" · ")}{!deleted.length && " · Kept available to agents"}</p> : <p>No memories match this rule.</p>}
+            {warnings.map((warning: string, index: number) => <p key={index} role="status">{warning}</p>)}
+            {!failed && count > 0 && <>
+              <Button kind="ghost" size="sm" aria-expanded={showUsers} onClick={() => setShowUsers(value => !value)}>{showUsers ? "Hide affected users" : "Review affected users"}</Button>
+              {showUsers && <div className="table-scroll cleanup-impact-table"><table className="cleanup-records-table">
+                <caption>Affected memories by user</caption><thead><tr><th scope="col">User</th><th scope="col">Memories</th>{flagged.length > 0 && deleted.length > 0 && <th scope="col">Action</th>}</tr></thead>
+                <tbody>{[...affectedGroups.values()].map((group, index) => <tr key={index}><td>{group.owner}</td><td>{group.count} {plural(group.type, group.count)}</td>{flagged.length > 0 && deleted.length > 0 && <td>{group.outcome}</td>}</tr>)}</tbody>
+              </table></div>}
+            </>}
           </>}
         </div>
         <div className="admin-actions cleanup-impact-actions">
@@ -160,16 +167,7 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
           </Button>}
           {canRun && <Button kind="ghost" size="sm" disabled={disabled || selected.enabled !== true} onClick={preview}>Refresh preview</Button>}
         </div>
-        {(selected.policy?.rules || []).some((rule: Row) => rule.max_unused_days != null && (!rule.on_missing_access_signal || rule.on_missing_access_signal === "skip")) && <p className="admin-caption">Memories without recorded usage are kept.</p>}
-        {((selected.policy?.rules || []).some((rule: Row) => rule.min_source_deleted_days != null || rule.cascade_derived || (rule.max_unused_days != null && rule.on_missing_access_signal && rule.on_missing_access_signal !== "skip") || Object.keys(rule).some(key => !["name", "action", "entity_type", "max_age_days", "max_unused_days", "source_deleted", "min_source_deleted_days", "cascade_derived", "on_missing_access_signal"].includes(key))) || Object.keys(selected.policy || {}).some(key => key !== "rules")) && <details className="cleanup-extra-conditions"><summary>More conditions</summary>
-          {(selected.policy?.rules || []).map((rule: Row, index: number) => <div key={index}>
-            {rule.min_source_deleted_days != null && <p>Source deletion must be at least {rule.min_source_deleted_days} {plural("day", rule.min_source_deleted_days)} old.</p>}
-            {rule.cascade_derived && <p>Deleting a trajectory also deletes memories derived from it.</p>}
-            {rule.max_unused_days != null && rule.on_missing_access_signal && <p>No recorded usage: {rule.on_missing_access_signal === "skip" ? "keep memories" : rule.on_missing_access_signal === "flag" ? "flag for review" : "use creation age"}.</p>}
-            {Object.entries(rule).filter(([key]) => !["name", "action", "entity_type", "max_age_days", "max_unused_days", "source_deleted", "min_source_deleted_days", "cascade_derived", "on_missing_access_signal"].includes(key)).map(([key, value]) => <p key={key}>{key.replaceAll("_", " ")}: {JSON.stringify(value)}</p>)}
-          </div>)}
-          {Object.entries(selected.policy || {}).filter(([key]) => key !== "rules").map(([key, value]) => <p key={key}>{key.replaceAll("_", " ")}: {JSON.stringify(value)}</p>)}
-        </details>}
+
       </section>}
       {(selected || can("list_retention_schedules")) && <section className="cleanup-schedule-context">
           <h4>Automatically runs</h4>

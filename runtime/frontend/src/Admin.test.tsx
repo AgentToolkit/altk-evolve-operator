@@ -592,7 +592,7 @@ it("does not offer apply after a preview with no changes",async()=>{
  const api=vi.fn(async(path:string)=>path.endsWith("list_retention_policies")?{items:[policy]}:{dry_run:true,deleted:[],flagged:[],skipped:[]}) as Api;
  render(<Admin api={api} capabilities={{operations:["list_retention_policies","run_retention"]}} onMemoryChanged={()=>{}}/>);
  openConfiguration();
- expect(await screen.findByText(/No memories need cleanup/)).toBeVisible();
+ expect(await screen.findByText(/No memories match this rule/)).toBeVisible();
  expect(screen.queryByRole("button",{name:"Delete 1 memory…"})).not.toBeInTheDocument();
 });
 it("refreshes recorded outcomes after an uncertain cleanup result without retrying deletion",async()=>{

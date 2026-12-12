@@ -93,7 +93,9 @@ describe("compact retention workspace", () => {
     const props = workspaceProps();
     const { rerender } = render(<RetentionWorkspace {...props} />);
     rerender(<RetentionWorkspace {...props} report={previewReport} reportPolicyId="review" reportFingerprint={JSON.stringify(policy)} memories={[{ id: "g1", owner: "Alice" }]} />);
-    expect(screen.getByText("1 guideline matches. Nothing will be deleted.")).toBeVisible();
+    expect(screen.getByText("1 memory will be flagged for review")).toBeVisible();
+    expect(screen.queryByText("Alice")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review affected users" }));
     expect(screen.getByText("Alice")).toBeVisible();
     expect(screen.queryByText("raw-review-rule")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Flag 1 for review" }));
@@ -123,7 +125,7 @@ describe("compact retention workspace", () => {
     const { rerender } = render(<RetentionWorkspace {...props} />);
     const failed = { ...previewReport, error_count: 1 };
     rerender(<RetentionWorkspace {...props} report={failed} reportPolicyId="review" reportFingerprint={JSON.stringify(policy)} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Results may be incomplete");
+    expect(screen.getByRole("alert")).toHaveTextContent("Try refreshing the preview.");
     expect(screen.queryByRole("button", { name: "Flag 1 for review" })).not.toBeInTheDocument();
     expect(props.onAction).toHaveBeenCalledTimes(1);
   });
@@ -143,6 +145,7 @@ describe("compact retention workspace", () => {
     const { rerender } = render(<RetentionWorkspace {...props} />);
     const result = {...previewReport, flagged:[{entity_id:"g1",entity_type:"guideline"},{entity_id:"g2",entity_type:"guideline"}]};
     rerender(<RetentionWorkspace {...props} report={result} reportPolicyId="review" reportFingerprint={JSON.stringify(policy)} memories={[{id:"g1",owner:"Alice",content:"Private"},{id:"g2",owner:"Alice"}]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review affected users" }));
     expect(screen.getByRole("cell",{name:"2 guidelines"})).toBeVisible();
     expect(screen.getAllByRole("cell",{name:"Alice"})).toHaveLength(1);
     expect(screen.queryByText("g1")).not.toBeInTheDocument();
@@ -154,7 +157,7 @@ describe("compact retention workspace", () => {
     const {rerender}=render(<RetentionWorkspace {...props} policies={[defaults]} />);
     expect(screen.queryByText("More conditions")).not.toBeInTheDocument();
     rerender(<RetentionWorkspace {...props} policies={[{...defaults,policy:{rules:[{...defaults.policy.rules[0],cascade_derived:true}]}}]} />);
-    expect(screen.getByText("More conditions")).toBeInTheDocument();
+    expect(screen.queryByText("More conditions")).not.toBeInTheDocument();
   });
 
 });
