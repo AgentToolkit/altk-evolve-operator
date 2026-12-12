@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Column, Grid, Select, SelectItem } from "@carbon/react";
 import { Preferences } from "./AdminExtras";
 import { ApiError, type Api, type Capabilities } from "./api";
@@ -54,6 +54,7 @@ export function AdminStatus({
   loading,
   onHelp,
   onHistory,
+  configuration,
 }: {
   api: Api;
   capabilities: Capabilities;
@@ -62,6 +63,7 @@ export function AdminStatus({
   loading: boolean;
   onHelp: (owner?: string, conversation?: string) => void;
   onHistory: () => void;
+  configuration?: ReactNode;
 }) {
   const initial = data.admin_learning_status;
   const [query, setQuery] = useState<Query>({ hours: 168, offset: 0 });
@@ -154,12 +156,12 @@ export function AdminStatus({
   return (
     <Grid className="admin-task-home learning-status">
       <Column sm={4} md={8} lg={16}>
-        <div className="learning-settings">
-          {!loading && (
-            <Preferences api={api} capabilities={capabilities} admin />
-          )}
-
-        </div>
+        <Grid narrow className="status-configuration">
+          <Column sm={4} md={8} lg={4}><div className="learning-settings">
+            {!loading && <Preferences api={api} capabilities={capabilities} admin />}
+          </div></Column>
+          {configuration}
+        </Grid>
       </Column>
       <Column sm={4} md={8} lg={16}>
         <div className="learning-heading">

@@ -1958,3 +1958,16 @@ figcaption {
 .effective-settings dt, .effective-settings dd { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .effective-settings .admin-caption { margin: .25rem 0 0; }
 @media (max-width: 671px) { .effective-settings > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+.status-configuration { padding-block: 1.25rem; margin-bottom: 1rem; row-gap: 1rem; border-bottom: 1px solid var(--cds-border-subtle-01); }
+.status-configuration h2 { font-size: .875rem; font-weight: 600; margin: 0 0 .75rem; }
+.status-configuration .learning-settings { margin: 0; padding: 0; }
+.status-configuration .status-learning-list li { padding: 0; }
+.status-configuration .learning-guidelines-state { margin-top: .25rem; }
+.status-configuration .configuration-model { color: var(--cds-text-secondary); font-size: .75rem; margin-top: .5rem; }
+.status-configuration .effective-settings { margin: 0; }
+.status-configuration .effective-settings > div { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: 0 0 .5rem; border: 0; }
+.status-configuration .effective-settings dt { min-width: 7rem; }
+.status-configuration .effective-settings dd { color: var(--cds-text-secondary); }
+.configuration-owner { color: var(--cds-text-secondary); font-size: .75rem; margin: .25rem 0 0; }
+@media (max-width: 671px) { .status-configuration { row-gap: 1.5rem; } }

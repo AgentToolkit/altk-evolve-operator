@@ -604,15 +604,15 @@ it("refreshes recorded outcomes after an uncertain cleanup result without retryi
 it("shows required facts, optional guidelines and protections without offering configuration edits", async () => {
  const api=vi.fn(async(path: string) => path.endsWith("read_processing_profile") ? {profile_id:"standard",revision:1,editable:true,manifest:{processors:[{id:"facts",config:{model:"configured-model"}}]}} : path.endsWith("protection_status") ? {plugins:[]} : {items:[{profile_id:"standard",revision:1,editable:true}]}) as Api;
  render(<Admin api={api} capabilities={{operations:["list_processing_profiles","read_processing_profile","write_processing_profile","protection_status"]}} onMemoryChanged={()=>{}}/>);
- expect(await screen.findByText("Always enabled")).toBeVisible();
- expect(screen.getByText("Disabled")).toBeVisible();
- expect(screen.getByText("configured-model")).toBeVisible();
+ expect(await screen.findByText("Facts and preferences")).toBeVisible();
+ expect(screen.getByText("Guidelines disabled")).toBeVisible();
+ expect(screen.getByText("Model: configured-model")).toBeVisible();
  expect(screen.getAllByText("Not configured")).toHaveLength(2);
  expect(screen.queryByRole("button",{name:/Edit learning|Technical settings/})).not.toBeInTheDocument();
  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole("tab",{name:"Keep & remove memories"}));
  fireEvent.click(screen.getByRole("tab",{name:"Status"}));
- expect(await screen.findByText("Always enabled")).toBeVisible();
+ expect(await screen.findByText("Facts and preferences")).toBeVisible();
  expect(vi.mocked(api).mock.calls.some(([path])=>path.endsWith("write_processing_profile"))).toBe(false);
 });
 

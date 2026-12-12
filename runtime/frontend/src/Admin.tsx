@@ -387,9 +387,8 @@ function LearningSettings({ api, records, loading, error, canRead }: {
     })();
     return () => controller.abort();
   }, [api, records, loading, canRead]);
-  return <Grid className="admin-learning-settings"><Column sm={4} md={8} lg={16}>
-    <h2>Learning settings</h2>
-    <p className="admin-caption">Managed by your service operator. Applies while memory is enabled.</p>
+  return <section aria-label="Learning configuration">
+    <h2>Learning</h2>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">Loading learning settings…</p> : !records?.length ? <p>No learning configurations available.</p> :
       <ul className="status-learning-list">{records.map(row => {
         const detail = details[row.profile_id];
@@ -401,17 +400,15 @@ function LearningSettings({ api, records, loading, error, canRead }: {
         return <li key={row.profile_id}><div className="learning-configuration-summary">
           {records.length > 1 && <h3>{row.name || row.profile_id}</h3>}
           {failures[row.profile_id] ? <p role="alert">{failures[row.profile_id]}</p> : detail ? <>
-            <dl className="effective-settings">
-              <div><dt>Facts and preferences</dt><dd>{facts ? "Always enabled" : "Required — configuration missing"}</dd></div>
-              <div><dt>Guidelines for future tasks</dt><dd>{guidelines ? "Enabled" : "Disabled"}</dd></div>
-              <div><dt>Model</dt><dd>{model}</dd></div>
-              {guidelineModel && guidelineModel !== model && <div><dt>Guideline model</dt><dd>{guidelineModel}</dd></div>}
-            </dl>
+            <p>{facts ? "Facts and preferences" : "Fact learning is missing"}</p>
+            <p className="learning-guidelines-state">{guidelines ? "Guidelines enabled" : "Guidelines disabled"}</p>
+            <p className="configuration-model">Model: {model}</p>
+            {guidelineModel && guidelineModel !== model && <p className="configuration-model">Guideline model: {guidelineModel}</p>}
             {!facts && <p role="alert">Ask your service operator to restore fact learning.</p>}
           </> : <p>{canRead ? "Loading learning settings…" : "Learning settings are managed by your application."}</p>}
         </div></li>;
       })}</ul>}
-  </Column></Grid>;
+  </section>;
 }
 
 export function Admin({
@@ -783,18 +780,21 @@ export function Admin({
                 setConfiguration("activity");
                 setPanel(2);
               }}
-            />
-            {panel === 0 && can("list_processing_profiles") && <LearningSettings api={api} records={data.list_processing_profiles?.items} loading={loading} error={errors.list_processing_profiles} canRead={can("read_processing_profile")} />}
-            {can("protection_status") && <Grid className="admin-learning-settings"><Column sm={4} md={8} lg={16}>
+              configuration={<>
+            {panel === 0 && can("list_processing_profiles") && <Column sm={4} md={4} lg={6}><LearningSettings api={api} records={data.list_processing_profiles?.items} loading={loading} error={errors.list_processing_profiles} canRead={can("read_processing_profile")} /></Column>}
+            {can("protection_status") && <Column sm={4} md={4} lg={6}><section aria-label="Protection configuration">
               <h2>Protections</h2>
-              <p className="admin-caption">Managed by your service operator.</p>
               {errors.protection_status ? <p role="alert">Couldn’t check protections. Refresh to try again.</p> : !data.protection_status ? <p role="status">Loading protections…</p> : <dl className="effective-settings">
-                {[{hook:"memory_pre_write", title:"Before saving memories"}, {hook:"llm_pre_call", title:"Before sending to the model"}].map(stage => {
+                {[{hook:"memory_pre_write", title:"Before saving"}, {hook:"llm_pre_call", title:"Before sending"}].map(stage => {
                   const plugins: Row[] = (data.protection_status.plugins || []).filter((p: Row) => p.hooks?.includes(stage.hook));
                   return <div key={stage.hook}><dt>{stage.title}</dt><dd>{plugins.length ? <><span>Configured</span><p className="admin-caption">{plugins.map(p => p.display_name || p.name).join(" · ")}</p></> : "Not configured"}</dd></div>;
                 })}
               </dl>}
-            </Column></Grid>}
+            </section></Column>}
+                {(can("list_processing_profiles") || can("protection_status")) && <Column sm={4} md={8} lg={16}><p className="configuration-owner">Learning and protections are managed by your service operator.</p></Column>}
+              </>}
+            />
+
           </TabPanel>
           <TabPanel className="admin-panel">
             {panel === 1 &&
