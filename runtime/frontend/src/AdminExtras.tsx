@@ -265,7 +265,11 @@ export function AdminInventory({
 
 function isSimpleAgePolicy(record: Row): boolean {
   const rules = record.policy?.rules;
-  if (!Array.isArray(rules) || rules.length !== 1) return false;
+  if (!Array.isArray(rules) || !rules.length) return false;
+  if (rules.length > 1) {
+    const compare = ({ name, entity_type, ...rest }: Row) => JSON.stringify(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b)));
+    if (rules.length !== 2 || new Set(rules.map(r => r.entity_type)).size !== 2 || !rules.every(r => ["fact", "guideline"].includes(r.entity_type) && compare(r) === compare(rules[0]))) return false;
+  }
   const rule = rules[0];
   const knownFields = new Set([
     "name", "action", "entity_type", "max_age_days", "max_unused_days",
@@ -276,9 +280,9 @@ function isSimpleAgePolicy(record: Row): boolean {
     Object.keys(rule).every((key) => knownFields.has(key)) &&
     ["flag", "delete"].includes(rule.action) &&
     [null, undefined, "", "fact", "guideline"].includes(rule.entity_type) &&
-    typeof rule.max_age_days === "number" &&
-    Number.isFinite(rule.max_age_days) && rule.max_age_days >= 0 &&
-    rule.max_unused_days == null && !rule.source_deleted &&
+    ((rule.max_age_days != null) !== (rule.max_unused_days != null)) &&
+    Number.isFinite(rule.max_age_days ?? rule.max_unused_days) && (rule.max_age_days ?? rule.max_unused_days) >= 0 &&
+    (!rule.on_missing_access_signal || rule.on_missing_access_signal === "skip") && !rule.source_deleted &&
     rule.min_source_deleted_days == null && !rule.cascade_derived
   );
 }
@@ -300,7 +304,9 @@ export function PolicyEditor({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [simple] = useState(() => isSimpleAgePolicy(record));
-  const invalidAge = simple && (rules[0].max_age_days == null || !Number.isFinite(rules[0].max_age_days) || rules[0].max_age_days < 0);
+  const [basis, setBasis] = useState(record.policy?.rules?.[0]?.max_unused_days != null ? "max_unused_days" : "max_age_days");
+  const invalidAge = simple && (rules[0][basis] == null || !Number.isFinite(rules[0][basis]) || rules[0][basis] < 0);
+  const updateSimple = (key: string, value: unknown) => setRules(old => old.map(r => ({ ...r, [key]: value })));
   const update = (i: number, k: string, v: unknown) =>
     setRules((old) => old.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
   return (
@@ -346,7 +352,7 @@ export function PolicyEditor({
               labelText="Action"
               hideLabel
               value={rules[0].action}
-              onChange={(e) => update(0, "action", e.target.value)}
+              onChange={(e) => updateSimple("action", e.target.value)}
             >
               <SelectItem value="flag" text="Review" />
               <SelectItem value="delete" text="Delete" />
@@ -355,24 +361,28 @@ export function PolicyEditor({
               id="simple-rule-type"
               labelText="Memory type"
               hideLabel
-              value={rules[0].entity_type || ""}
-              onChange={(e) => update(0, "entity_type", e.target.value || null)}
+              value={rules.length === 2 ? "memories" : rules[0].entity_type || ""}
+              onChange={(e) => setRules(old => e.target.value === "memories" ? ["fact", "guideline"].map(type => ({ ...old[0], name: type, entity_type: type })) : [{ ...old[0], entity_type: e.target.value || null }])}
             >
-              <SelectItem value="" text="all memories" />
+              {!rules[0].entity_type && <SelectItem value="" text="all stored types (existing rule)" />}
+              <SelectItem value="memories" text="facts and guidelines" />
               <SelectItem value="fact" text="facts" />
               <SelectItem value="guideline" text="guidelines" />
             </Select>
-            <span>after</span>
+            <Select id="simple-rule-basis" labelText="When" hideLabel value={basis} onChange={e => { const next = e.target.value; setRules(old => old.map(r => ({ ...r, max_age_days: null, max_unused_days: null, [next]: r[basis], on_missing_access_signal: "skip" }))); setBasis(next); }}>
+              <SelectItem value="max_age_days" text="older than" />
+              <SelectItem value="max_unused_days" text="not used for" />
+            </Select>
             <TextInput
               id="simple-rule-days"
-              labelText="Age in days"
+              labelText={basis === "max_age_days" ? "Age in days" : "Days since last use"}
               hideLabel
               type="number"
               min={0}
-              value={rules[0].max_age_days ?? ""}
+              value={rules[0][basis] ?? ""}
               invalid={invalidAge}
               invalidText="Enter zero or more days."
-              onChange={(e) => update(0, "max_age_days", e.target.value === "" ? null : Number(e.target.value))}
+              onChange={(e) => updateSimple(basis, e.target.value === "" ? null : Number(e.target.value))}
             />
             <span>days.</span>
           </div>
@@ -380,7 +390,7 @@ export function PolicyEditor({
             {rules[0].action === "delete"
               ? "Permanently deletes matching memories."
               : "Flags matching memories for review and keeps them stored."}
-            {" "}Age is measured from creation.
+            {" "}{basis === "max_age_days" ? "Age is measured from creation." : "Memories without recorded usage are kept."}
           </p>
         </div>
       ) : null}
@@ -412,7 +422,7 @@ export function PolicyEditor({
             <SelectItem value="" text="All types" />
             <SelectItem value="fact" text="Facts" />
             <SelectItem value="guideline" text="Guidelines" />
-            <SelectItem value="trajectory" text="Conversation records" />
+            {r.entity_type === "trajectory" && <SelectItem value="trajectory" text="Locally stored trajectories (existing rule)" />}
             {r.entity_type &&
               !["fact", "guideline", "trajectory"].includes(r.entity_type) && (
                 <SelectItem value={r.entity_type} text={r.entity_type} />
@@ -468,7 +478,7 @@ export function PolicyEditor({
                 <TextInput
                   id={`${i}-max_unused_days`}
                   labelText="Unused for more than (days)"
-                  helperText="Matches either age or lack of use when both are set. If usage was never recorded, creation time is used instead."
+                  helperText="Matches either age or lack of use when both are set. Memories without recorded usage follow the setting below."
                   type="number"
                   min={0}
                   value={r.max_unused_days}

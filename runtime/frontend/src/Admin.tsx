@@ -137,20 +137,24 @@ function CreateRetention({
   preferredPolicyId?: string;
   onSaved: (policyId?: string) => void;
   disabled: boolean;
-  request: { kind: string; policyId?: string };
+  request: { kind: string; policyId?: string; schedule?: Row };
   onClose: () => void;
 }) {
+  const existing = request.schedule;
+  const existingSpec = existing?.definition?.spec;
+  const clock = /^(\d{1,2}) (\d{1,2}) \* \* (\*|[0-7])$/.exec(existingSpec?.schedule || "");
+  const zone = existingSpec?.timeZone || "Etc/UTC";
   const [kind, setKind] = useState(request.kind),
-    [id, setId] = useState(`${request.kind === "policy" ? "cleanup" : "schedule"}-${crypto.randomUUID()}`),
+    [id, setId] = useState(existing?.schedule_id || `${request.kind === "policy" ? "cleanup" : "schedule"}-${crypto.randomUUID()}`),
     [name, setName] = useState(""),
     [days, setDays] = useState("90"),
     [action, setAction] = useState("flag"),
-    [memoryType, setMemoryType] = useState(""),
+    [memoryType, setMemoryType] = useState("memories"),
     [policy, setPolicy] = useState(request.policyId || preferredPolicyId || policies[0]?.policy_id || ""),
-    [frequency, setFrequency] = useState("daily"),
-    [time, setTime] = useState("02:00"),
-    [weekday, setWeekday] = useState("1"),
-    [mode, setMode] = useState("preview");
+    [frequency, setFrequency] = useState(existing ? clock ? clock[3] === "*" ? "daily" : "weekly" : "" : "daily"),
+    [time, setTime] = useState(clock ? `${clock[2].padStart(2, "0")}:${clock[1].padStart(2, "0")}` : "02:00"),
+    [weekday, setWeekday] = useState(clock && clock[3] !== "*" ? String(+clock[3] % 7) : "1"),
+    [mode, setMode] = useState(existing?.definition?.dry_run === false ? "apply" : "preview");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
@@ -161,7 +165,7 @@ function CreateRetention({
   const isPolicy = canPolicy && (kind === "policy" || !canSchedule);
   if (!canPolicy && !canSchedule) return null;
   return (
-    <Modal open passiveModal size="sm" modalHeading={isPolicy ? "New cleanup rule" : "Automatic runs"} onRequestClose={() => !busy && onClose()}>
+    <Modal open passiveModal size="sm" modalHeading={isPolicy ? "New cleanup rule" : existing ? "Edit schedule" : "Automatic runs"} onRequestClose={() => !busy && onClose()}>
             <form
               className="admin-form cleanup-create-form"
               onSubmit={async (e) => {
@@ -184,24 +188,20 @@ function CreateRetention({
                         name,
                         enabled: true,
                         policy: {
-                          rules: [
-                            {
-                              name: "age-limit",
-                              max_age_days: Number(days),
-                              action,
-                              entity_type: memoryType || null,
-                            },
-                          ],
+                          rules: (memoryType === "memories" ? ["fact", "guideline"] : [memoryType]).map(entity_type => ({
+                            name: `age-limit-${entity_type}`, max_age_days: Number(days), action, entity_type,
+                          })),
                         },
                       }
                     : {
                         schedule_id: id,
                         policy_id: policy,
-                        expected_revision: 0,
+                        expected_revision: existing?.revision || 0,
                         dry_run: mode === "preview",
                         spec: {
+                          ...existingSpec,
                           schedule: `${Number(time.split(":")[1])} ${Number(time.split(":")[0])} * * ${frequency === "weekly" ? weekday : "*"}`,
-                          timeZone: "Etc/UTC",
+                          timeZone: zone,
                           suspend: true,
                           concurrencyPolicy: "Forbid",
                         },
@@ -247,7 +247,7 @@ function CreateRetention({
                       <SelectItem value="delete" text="Permanently delete" />
                     </Select>
                     <Select id="policy-type" labelText="Memory type" value={memoryType} onChange={e => setMemoryType(e.target.value)}>
-                      <SelectItem value="" text="All memories" />
+                      <SelectItem value="memories" text="Facts and guidelines" />
                       <SelectItem value="fact" text="Facts" />
                       <SelectItem value="guideline" text="Guidelines" />
                     </Select>
@@ -275,10 +275,12 @@ function CreateRetention({
                   </Select>
                   <Select
                     id="schedule-frequency"
+                    required
                     labelText="Repeat"
                     value={frequency}
                     onChange={(e) => setFrequency(e.target.value)}
                   >
+                    {!frequency && <SelectItem value="" text="Choose a new repeat pattern" />}
                     <SelectItem value="daily" text="Every day" />
                     <SelectItem value="weekly" text="Every week" />
                   </Select>
@@ -304,15 +306,16 @@ function CreateRetention({
                   )}
                   <TextInput
                     id="schedule-time"
-                    labelText="Time (UTC)"
+                    labelText={`Time (${zone === "Etc/UTC" ? "UTC" : zone})`}
                     type="time"
                     required
                     value={time}
                     onChange={(e) => setTime(e.target.value)}
                   />
                   <p>
-                    All scheduled times use UTC.{" "}
+                    All scheduled times use {zone === "Etc/UTC" ? "UTC" : zone}.{" "}
                     {(() => {
+                      if (zone !== "Etc/UTC" && zone !== "UTC") return "";
                       const d = new Date();
                       const [h, m] = time.split(":").map(Number);
                       if (!Number.isFinite(h) || !Number.isFinite(m)) return "";
@@ -330,8 +333,7 @@ function CreateRetention({
                     <SelectItem value="apply" text="Apply cleanup rule" />
                   </Select>
                   <p>
-                    The schedule stays off until you start it. Runs will not
-                    overlap.
+                    {existing ? "Saving pauses this schedule. Start it again when ready." : "The schedule stays off until you start it."} Runs will not overlap.
                   </p>
                 </>
               )}
@@ -354,7 +356,7 @@ function CreateRetention({
                 disabled={busy || disabled}
                 onClick={onClose}
               >
-                Cancel creation
+                {existing ? "Cancel" : "Cancel creation"}
               </Button>
             </form>
     </Modal>
@@ -377,7 +379,7 @@ export function Admin({
   const [preferredPolicyId, setPreferredPolicyId] = useState("");
   const [reportFingerprint, setReportFingerprint] = useState("");
   const [reportPolicyId, setReportPolicyId] = useState<string | null>(null);
-  const [createRetention, setCreateRetention] = useState<{kind: string; policyId?: string} | null>(null);
+  const [createRetention, setCreateRetention] = useState<{kind: string; policyId?: string; schedule?: Row} | null>(null);
   const [editPolicy, setEditPolicy] = useState<Row | null>(null);
   const [editProfile, setEditProfile] = useState<Row | null>(null);
   const [job, setJob] = useState<Row | null>(null);
@@ -811,7 +813,7 @@ export function Admin({
                   !errors.list_retention_schedules && (
                     <RetentionWorkspace
                       onCreate={() => setCreateRetention({kind: "policy"})}
-                      onSchedule={(policyId) => setCreateRetention({kind: "schedule", policyId})}
+                      onSchedule={(policyId, schedule) => setCreateRetention({kind: "schedule", policyId, schedule})}
                       memories={data.admin_list_memories?.items || []}
                       preferredPolicyId={preferredPolicyId}
                       onSelect={setPreferredPolicyId}

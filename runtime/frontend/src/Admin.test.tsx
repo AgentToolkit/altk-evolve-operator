@@ -298,7 +298,7 @@ describe("administration integration", () => {
     );
     openConfiguration();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Start…" }),
+      await screen.findByRole("button", { name: "Start automatic runs" }),
     );
     fireEvent.click(
       screen.getByRole("button", {
@@ -622,4 +622,21 @@ it("opens technical settings outside the cleanup tabs", async () => {
  expect(screen.queryByRole("tab",{name:"Keep & remove memories"})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole("button",{name:"Back to administration"}));
  expect(screen.getByRole("tab",{name:"Keep & remove memories"})).toBeVisible();
+});
+
+it("opens schedule editing with persisted values and saves against its revision", async () => {
+  const schedule = { schedule_id: "daily", revision: 7, definition: { policy_id: "unused", dry_run: false, spec: { schedule: "15 3 * * *", timeZone: "Etc/UTC", suspend: false, concurrencyPolicy: "Forbid", startingDeadlineSeconds: 600 } } };
+  const api = vi.fn(async (path: string) => {
+    if (path.endsWith("list_retention_policies")) return { items: [{ policy_id: "unused", name: "Unused memories", enabled: true, policy: { rules: [{ entity_type: "fact", action: "delete", max_unused_days: 90 }] } }] };
+    if (path.endsWith("list_retention_schedules")) return { items: [schedule] };
+    if (path.endsWith("write_retention_schedule")) return { schedule_id: "daily" };
+    return { items: [] };
+  }) as unknown as Api;
+  render(<Admin api={api} capabilities={{ operations: ["list_retention_policies", "list_retention_schedules", "change_retention_schedule", "write_retention_schedule"] }} onMemoryChanged={() => {}} />);
+  openConfiguration();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit schedule" }));
+  expect(screen.getByLabelText("Time (UTC)")).toHaveValue("03:15");
+  fireEvent.change(screen.getByLabelText("Time (UTC)"), { target: { value: "04:30" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save automatic run" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", { schedule_id: "daily", policy_id: "unused", expected_revision: 7, dry_run: false, spec: { ...schedule.definition.spec, schedule: "30 4 * * *", suspend: true } }));
 });

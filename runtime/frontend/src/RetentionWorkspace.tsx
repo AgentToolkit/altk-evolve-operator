@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Button, Column, Grid, Toggle } from "@carbon/react";
+import { Play, Pause, Edit, TrashCan } from "@carbon/icons-react";
 import type { Capabilities } from "./api";
 type Row = Record<string, any>;
 type Confirmation = { heading: string; description: string; op: string; body: Row };
@@ -47,7 +48,7 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
   policies: Row[]; schedules: Row[]; capabilities: Capabilities; busy: boolean; loading: boolean;
   onAction: (op: string, body: Row) => void; onConfirm: (confirmation: Confirmation) => void;
   onEdit: (policy: Row) => void; report: Row | null; reportPolicyId: string | null;
-  reportFingerprint?: string; onCreate?: () => void; onSchedule?: (policyId: string) => void;
+  reportFingerprint?: string; onCreate?: () => void; onSchedule?: (policyId: string, schedule?: Row) => void;
 }) {
   const [selectedId, setSelectedId] = useState(preferredPolicyId || "");
   const [request, setRequest] = useState<{ fingerprint: string; previousReport: Row | null } | null>(null);
@@ -154,7 +155,8 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
           </Button>}
           {canRun && <Button kind="ghost" size="sm" disabled={disabled || selected.enabled !== true} onClick={preview}>Refresh preview</Button>}
         </div>
-        {((selected.policy?.rules || []).some((rule: Row) => rule.min_source_deleted_days != null || rule.cascade_derived || rule.max_unused_days != null || Object.keys(rule).some(key => !["name", "action", "entity_type", "max_age_days", "max_unused_days", "source_deleted", "min_source_deleted_days", "cascade_derived", "on_missing_access_signal"].includes(key))) || Object.keys(selected.policy || {}).some(key => key !== "rules")) && <details className="cleanup-extra-conditions"><summary>More conditions</summary>
+        {(selected.policy?.rules || []).some((rule: Row) => rule.max_unused_days != null && (!rule.on_missing_access_signal || rule.on_missing_access_signal === "skip")) && <p className="admin-caption">Memories without recorded usage are kept.</p>}
+        {((selected.policy?.rules || []).some((rule: Row) => rule.min_source_deleted_days != null || rule.cascade_derived || (rule.max_unused_days != null && rule.on_missing_access_signal && rule.on_missing_access_signal !== "skip") || Object.keys(rule).some(key => !["name", "action", "entity_type", "max_age_days", "max_unused_days", "source_deleted", "min_source_deleted_days", "cascade_derived", "on_missing_access_signal"].includes(key))) || Object.keys(selected.policy || {}).some(key => key !== "rules")) && <details className="cleanup-extra-conditions"><summary>More conditions</summary>
           {(selected.policy?.rules || []).map((rule: Row, index: number) => <div key={index}>
             {rule.min_source_deleted_days != null && <p>Source deletion must be at least {rule.min_source_deleted_days} {plural("day", rule.min_source_deleted_days)} old.</p>}
             {rule.cascade_derived && <p>Deleting a trajectory also deletes memories derived from it.</p>}
@@ -168,8 +170,8 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
           <h4>Automatically runs</h4>
           {!can("list_retention_schedules") ? <p>Schedules are not visible with your current access.</p> : !related.length ? <div className="cleanup-schedule-row"><p>Does not automatically run</p>{selected && can("write_retention_schedule") && onSchedule && <Button kind="ghost" size="sm" disabled={disabled} onClick={() => onSchedule(selected.policy_id)}>Set up automatic runs</Button>}</div> : related.map(schedule => <div key={schedule.schedule_id} className="cleanup-schedule-row">
             <p>{schedule.definition?.spec?.suspend === true ? "Does not automatically run. Schedule paused." : selected?.enabled === false ? "Does not automatically run while this rule is off." : cadence(schedule.definition?.spec)}{schedule.definition?.dry_run === true ? " · Preview only" : ""}</p>
-            {can("change_retention_schedule") && <div className="admin-actions">{[...(typeof schedule.definition?.spec?.suspend === "boolean" ? [schedule.definition.spec.suspend ? "start" : "stop"] : []), "delete"].map(action => <Button key={action} kind={action === "delete" ? "danger--ghost" : "ghost"} size="sm" disabled={disabled || !schedule.revision}
-              onClick={() => onConfirm({ heading: `${action === "start" ? "Start" : action === "stop" ? "Stop" : "Remove"} schedule?`, description: `${cadence(schedule.definition?.spec)}. ${action === "start" ? schedule.definition?.dry_run === true ? "This schedule previews without changing memories." : "This schedule applies the rule and may permanently delete matching memories." : action === "stop" ? "Stops future runs. Runs already in progress may continue." : "Removes this schedule without deleting memories."}`, op: "change_retention_schedule", body: { schedule_id: schedule.schedule_id, expected_revision: schedule.revision, action } })}>{action === "start" ? "Start…" : action === "stop" ? "Stop…" : "Remove…"}</Button>)}</div>}
+            {can("change_retention_schedule") && <div className="admin-actions">{[...(typeof schedule.definition?.spec?.suspend === "boolean" ? [schedule.definition.spec.suspend ? "start" : "stop"] : []), ...(can("write_retention_schedule") && onSchedule ? ["edit"] : []), "delete"].map(action => <Button key={action} hasIconOnly renderIcon={action === "start" ? Play : action === "stop" ? Pause : action === "edit" ? Edit : TrashCan} iconDescription={action === "start" ? "Start automatic runs" : action === "stop" ? "Pause automatic runs" : action === "edit" ? "Edit schedule" : "Remove schedule"} kind={action === "delete" ? "danger--ghost" : "ghost"} size="sm" disabled={disabled || !schedule.revision}
+              onClick={() => action === "edit" ? onSchedule?.(schedule.definition.policy_id, schedule) : onConfirm({ heading: `${action === "start" ? "Start" : action === "stop" ? "Stop" : "Remove"} schedule?`, description: `${cadence(schedule.definition?.spec)}. ${action === "start" ? schedule.definition?.dry_run === true ? "This schedule previews without changing memories." : "This schedule applies the rule and may permanently delete matching memories." : action === "stop" ? "Stops future runs. Runs already in progress may continue." : "Removes this schedule without deleting memories."}`, op: "change_retention_schedule", body: { schedule_id: schedule.schedule_id, expected_revision: schedule.revision, action } })} />)}</div>}
           </div>)}
       </section>}
     </Column>

@@ -253,3 +253,14 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", expect.objectContaining({ policy: { rules: [rule] } })));
 });
+
+it("edits matching fact and guideline cleanup as one unused-memory rule", async () => {
+  const api = vi.fn(async () => ({})) as unknown as Api;
+  const rules = ["fact", "guideline"].map(entity_type => ({ name: entity_type, entity_type, action: "delete", max_unused_days: 90, on_missing_access_signal: "skip" }));
+  render(<PolicyEditor record={{ policy_id: "unused", name: "Unused memories", enabled: true, policy: { rules } }} api={api} onClose={() => {}} onSaved={() => {}} />);
+  expect(screen.queryByLabelText("Condition name")).not.toBeInTheDocument();
+  expect(screen.queryByText("Conversation records")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Days since last use"), { target: { value: "120" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", expect.objectContaining({ policy: { rules: rules.map(rule => ({ ...rule, max_unused_days: 120 })) } })));
+});
