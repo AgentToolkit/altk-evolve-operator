@@ -158,3 +158,14 @@ describe("compact retention workspace", () => {
   });
 
 });
+
+ it("uses play for manual cleanup, requires confirmation, and never changes the schedule", () => {
+  const props = workspaceProps();
+  const schedules = [{ schedule_id: "daily", revision: 3, definition: { policy_id: "review", spec: { suspend: false, schedule: "0 3 * * *" } } }];
+  const { rerender } = render(<RetentionWorkspace {...props} schedules={schedules} />);
+  rerender(<RetentionWorkspace {...props} schedules={schedules} report={previewReport} reportPolicyId="review" reportFingerprint={JSON.stringify(policy)} />);
+  expect(screen.queryByRole("button", { name: "Pause automatic runs" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Run cleanup now" }));
+  expect(props.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ op: "run_retention", body: { policy_id: "review", dry_run: false } }));
+  expect(props.onAction).toHaveBeenCalledExactlyOnceWith("run_retention", { policy_id: "review", dry_run: true });
+ });

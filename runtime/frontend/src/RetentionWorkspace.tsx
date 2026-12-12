@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Button, Column, Grid, Toggle } from "@carbon/react";
-import { Play, Pause, Edit, TrashCan } from "@carbon/icons-react";
+import { Play, Edit, TrashCan } from "@carbon/icons-react";
 import type { Capabilities } from "./api";
 type Row = Record<string, any>;
 type Confirmation = { heading: string; description: string; op: string; body: Row };
@@ -89,6 +89,11 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
   const failed = selectedReport && (selectedReport.cancelled || selectedReport.error_count || selectedReport.error);
   const previewReady = selectedReport?.dry_run === true && !failed &&
     Array.isArray(selectedReport.deleted) && Array.isArray(selectedReport.flagged);
+  const runNow = () => {
+    if (!selected || disabled || !canRun || selected.enabled !== true) return;
+    if (!previewReady || !count) { preview(); return; }
+    onConfirm({ heading: deleted.length ? "Delete matching memories?" : "Flag memories for review?", description: deleted.length ? `The preview found ${deleted.length} ${deleted.length === 1 ? "memory" : "memories"} to permanently delete${flagged.length ? ` and ${flagged.length} to keep for review` : ""} across all users. Deletion cannot be undone here. The rule is checked again against current data, so these counts may change.` : `Flag ${flagged.length} memories for review across all users. They remain stored and available to agents. The rule is checked again against current data, so this count may change.`, op: "run_retention", body: { policy_id: selected.policy_id, dry_run: false } });
+  };
   const related = selected ? schedules.filter(schedule => schedule.definition?.policy_id === selected.policy_id) : schedules;
   const affectedGroups = new Map<string, { owner: string; type: string; outcome: string; count: number }>();
   for (const [outcome, records] of [["Review", flagged], ["Delete", deleted]] as [string, Row[]][]) {
@@ -150,7 +155,7 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
         </div>
         <div className="admin-actions cleanup-impact-actions">
           {canRun && previewReady && count > 0 && <Button kind={deleted.length ? "danger" : "primary"} disabled={disabled || selected.enabled !== true}
-            onClick={() => onConfirm({ heading: deleted.length ? "Delete matching memories?" : "Flag memories for review?", description: deleted.length ? `The preview found ${deleted.length} ${deleted.length === 1 ? "memory" : "memories"} to permanently delete${flagged.length ? ` and ${flagged.length} to keep for review` : ""} across all users. Deletion cannot be undone here. The rule is checked again against current data, so these counts may change.` : `Flag ${flagged.length} memories for review across all users. They remain stored and available to agents. The rule is checked again against current data, so this count may change.`, op: "run_retention", body: { policy_id: selected.policy_id, dry_run: false } })}>
+            onClick={runNow}>
             {deleted.length ? `Delete ${deleted.length} ${deleted.length === 1 ? "memory" : "memories"}…` : `Flag ${flagged.length} for review`}
           </Button>}
           {canRun && <Button kind="ghost" size="sm" disabled={disabled || selected.enabled !== true} onClick={preview}>Refresh preview</Button>}
@@ -168,10 +173,13 @@ export function RetentionWorkspace({ preferredPolicyId, policies, schedules, cap
       </section>}
       {(selected || can("list_retention_schedules")) && <section className="cleanup-schedule-context">
           <h4>Automatically runs</h4>
-          {!can("list_retention_schedules") ? <p>Schedules are not visible with your current access.</p> : !related.length ? <div className="cleanup-schedule-row"><p>Does not automatically run</p>{selected && can("write_retention_schedule") && onSchedule && <Button kind="ghost" size="sm" disabled={disabled} onClick={() => onSchedule(selected.policy_id)}>Set up automatic runs</Button>}</div> : related.map(schedule => <div key={schedule.schedule_id} className="cleanup-schedule-row">
+          {!can("list_retention_schedules") ? <p>Schedules are not visible with your current access.</p> : !related.length ? <div className="cleanup-schedule-row"><p>Does not automatically run</p>{selected && canRun && <Button kind="ghost" size="sm" hasIconOnly renderIcon={Play} iconDescription="Run cleanup now" disabled={disabled || selected.enabled !== true} onClick={runNow} />}{selected && can("write_retention_schedule") && onSchedule && <Button kind="ghost" size="sm" hasIconOnly renderIcon={Edit} iconDescription="Set up automatic runs" disabled={disabled} onClick={() => onSchedule(selected.policy_id)} />}</div> : related.map(schedule => <div key={schedule.schedule_id} className="cleanup-schedule-row">
             <p>{schedule.definition?.spec?.suspend === true ? "Does not automatically run. Schedule paused." : selected?.enabled === false ? "Does not automatically run while this rule is off." : cadence(schedule.definition?.spec)}{schedule.definition?.dry_run === true ? " · Preview only" : ""}</p>
-            {can("change_retention_schedule") && <div className="admin-actions">{[...(typeof schedule.definition?.spec?.suspend === "boolean" ? [schedule.definition.spec.suspend ? "start" : "stop"] : []), ...(can("write_retention_schedule") && onSchedule ? ["edit"] : []), "delete"].map(action => <Button key={action} hasIconOnly renderIcon={action === "start" ? Play : action === "stop" ? Pause : action === "edit" ? Edit : TrashCan} iconDescription={action === "start" ? "Start automatic runs" : action === "stop" ? "Pause automatic runs" : action === "edit" ? "Edit schedule" : "Remove schedule"} kind={action === "delete" ? "danger--ghost" : "ghost"} size="sm" disabled={disabled || !schedule.revision}
-              onClick={() => action === "edit" ? onSchedule?.(schedule.definition.policy_id, schedule) : onConfirm({ heading: `${action === "start" ? "Start" : action === "stop" ? "Stop" : "Remove"} schedule?`, description: `${cadence(schedule.definition?.spec)}. ${action === "start" ? schedule.definition?.dry_run === true ? "This schedule previews without changing memories." : "This schedule applies the rule and may permanently delete matching memories." : action === "stop" ? "Stops future runs. Runs already in progress may continue." : "Removes this schedule without deleting memories."}`, op: "change_retention_schedule", body: { schedule_id: schedule.schedule_id, expected_revision: schedule.revision, action } })} />)}</div>}
+            <div className="admin-actions">
+              {selected && canRun && <Button kind="ghost" size="sm" hasIconOnly renderIcon={Play} iconDescription="Run cleanup now" disabled={disabled || selected.enabled !== true} onClick={runNow} />}
+              {can("write_retention_schedule") && onSchedule && <Button kind="ghost" size="sm" hasIconOnly renderIcon={Edit} iconDescription="Edit schedule" disabled={disabled || !schedule.revision} onClick={() => onSchedule(schedule.definition.policy_id, schedule)} />}
+              {can("change_retention_schedule") && <Button kind="danger--ghost" size="sm" hasIconOnly renderIcon={TrashCan} iconDescription="Remove schedule" disabled={disabled || !schedule.revision} onClick={() => onConfirm({ heading: "Remove schedule?", description: "Removes this schedule without deleting memories.", op: "change_retention_schedule", body: { schedule_id: schedule.schedule_id, expected_revision: schedule.revision, action: "delete" } })} />}
+            </div>
           </div>)}
       </section>}
     </Column>

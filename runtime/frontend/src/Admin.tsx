@@ -202,7 +202,7 @@ function CreateRetention({
                           ...existingSpec,
                           schedule: `${Number(time.split(":")[1])} ${Number(time.split(":")[0])} * * ${frequency === "weekly" ? weekday : "*"}`,
                           timeZone: zone,
-                          suspend: true,
+                          suspend: false,
                           concurrencyPolicy: "Forbid",
                         },
                       };
@@ -218,7 +218,7 @@ function CreateRetention({
                   setNotice(
                     isPolicy
                       ? "Rule saved. Preview its effect before applying it."
-                      : "Schedule saved in stopped state. Start it when ready.",
+                      : "Schedule saved. It runs automatically while the rule is on.",
                   );
                   setKind("");
                   onSaved(isPolicy ? id : undefined);
@@ -333,7 +333,7 @@ function CreateRetention({
                     <SelectItem value="apply" text="Apply cleanup rule" />
                   </Select>
                   <p>
-                    {existing ? "Saving pauses this schedule. Start it again when ready." : "The schedule stays off until you start it."} Runs will not overlap.
+                    Saving enables this schedule. It runs automatically while the rule is on. Runs will not overlap.
                   </p>
                 </>
               )}
@@ -348,7 +348,7 @@ function CreateRetention({
                   ? "Saving…"
                   : isPolicy
                     ? "Save rule"
-                    : "Save automatic run"}
+                    : "Save and enable schedule"}
               </Button>
               <Button
                 type="button"
@@ -839,7 +839,7 @@ export function Admin({
                   policies={data.list_retention_policies?.items || []}
                   disabled={busy || loading}
                   onSaved={(policyId) => {
-                    setNotice(policyId ? "Rule saved." : "Schedule saved in stopped state. Start it when ready.");
+                    setNotice(policyId ? "Rule saved." : "Schedule saved. It runs automatically while the rule is on.");
                     if (policyId) setPreferredPolicyId(policyId);
                     setReport(null);
                     setLoading(true);

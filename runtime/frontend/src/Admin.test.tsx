@@ -298,11 +298,11 @@ describe("administration integration", () => {
     );
     openConfiguration();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Start automatic runs" }),
+      await screen.findByRole("button", { name: "Remove schedule" }),
     );
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Start automatic cleanup",
+        name: "Delete automatic cleanup",
       }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -311,11 +311,11 @@ describe("administration integration", () => {
     expect(api).toHaveBeenCalledWith("/actions/change_retention_schedule", {
       schedule_id: "daily",
       expected_revision: 4,
-      action: "start",
+      action: "delete",
     });
     expect(screen.queryByText("Schedule started.")).not.toBeInTheDocument();
   });
-  it("creates schedules stopped and preview-only by default", async () => {
+  it("explicitly enables schedules and defaults to preview-only", async () => {
     const api = vi.fn(async (path, body) =>
       path.endsWith("list_retention_policies")
         ? { items: [policy] }
@@ -340,10 +340,10 @@ describe("administration integration", () => {
     );
     expect(screen.queryByLabelText("Schedule ID")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Cleanup rule")).toHaveValue("old");
-    fireEvent.click(screen.getByRole("button", { name: "Save automatic run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and enable schedule" }));
     expect(
       await screen.findByText(
-        "Schedule saved in stopped state. Start it when ready.",
+        "Schedule saved. It runs automatically while the rule is on.",
       ),
     ).toBeVisible();
     expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", {
@@ -354,7 +354,7 @@ describe("administration integration", () => {
       spec: {
         schedule: "0 2 * * *",
         timeZone: "Etc/UTC",
-        suspend: true,
+        suspend: false,
         concurrencyPolicy: "Forbid",
       },
     });
@@ -637,6 +637,6 @@ it("opens schedule editing with persisted values and saves against its revision"
   fireEvent.click(await screen.findByRole("button", { name: "Edit schedule" }));
   expect(screen.getByLabelText("Time (UTC)")).toHaveValue("03:15");
   fireEvent.change(screen.getByLabelText("Time (UTC)"), { target: { value: "04:30" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save automatic run" }));
-  await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", { schedule_id: "daily", policy_id: "unused", expected_revision: 7, dry_run: false, spec: { ...schedule.definition.spec, schedule: "30 4 * * *", suspend: true } }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and enable schedule" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", { schedule_id: "daily", policy_id: "unused", expected_revision: 7, dry_run: false, spec: { ...schedule.definition.spec, schedule: "30 4 * * *", suspend: false } }));
 });
