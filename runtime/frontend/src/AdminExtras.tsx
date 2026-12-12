@@ -596,11 +596,14 @@ export function ProfileEditor({
     ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [showModels, setShowModels] = useState(false);
+  const [disabledDrafts, setDisabledDrafts] = useState<Record<string, Row>>({});
+  const originals: Row[] = (record.definition || record.manifest)?.processors || [];
   return (
     <Modal
       open
       modalHeading={`Edit ${record.profile_id}`}
-      primaryButtonText="Save revision"
+      primaryButtonText="Save changes"
       secondaryButtonText="Cancel"
       primaryButtonDisabled={busy || !processors.length}
       onRequestClose={() => !busy && onClose()}
@@ -629,57 +632,18 @@ export function ProfileEditor({
         }
       }}
     >
-      <p>
-        New learning uses this revision. Accepted jobs keep their original
-        processing plan.
-      </p>
-      {processors.map((p, i) => (
-        <fieldset className="admin-rule" key={i}>
-          <legend>{p.id}</legend>
-          <p>{p.plugin}</p>
-          <TextInput
-            id={`model-${i}`}
-            labelText="Model (blank uses configured provider default)"
-            value={p.config?.model || p.config?.guidelines_model || ""}
-            onChange={(e) =>
-              setProcessors((old) =>
-                old.map((v, n) => {
-                  if (n !== i) return v;
-                  const config = { ...v.config };
-                  const k =
-                    "guidelines_model" in config ? "guidelines_model" : "model";
-                  if (e.target.value) config[k] = e.target.value;
-                  else delete config[k];
-                  return { ...v, config };
-                }),
-              )
-            }
-          />
-          <Button
-            kind="danger--ghost"
-            onClick={() =>
-              setProcessors((old) => old.filter((_, n) => n !== i))
-            }
-          >
-            Remove {p.id}
-          </Button>
-        </fieldset>
-      ))}
-      {["facts", "guidelines"].map((kind) => (
-        <Button
-          key={kind}
-          kind="tertiary"
-          disabled={processors.some((p) => p.id === kind)}
-          onClick={() =>
-            setProcessors((old) => [
-              ...old,
-              { id: kind, plugin: `evolve.${kind}`, config: {} },
-            ])
-          }
-        >
-          Add {kind}
-        </Button>
-      ))}
+      <p>Choose what this configuration learns. Changes apply to future learning; existing memories and work already in progress stay unchanged.</p>
+      <div className="learning-kind-controls">
+        {[{id:"facts",label:"Learn facts and preferences"},{id:"guidelines",label:"Learn guidelines for future tasks"}].map(kind => <Toggle key={kind.id} id={`learn-${kind.id}`} labelText={kind.label} labelA="Off" labelB="On" toggled={processors.some(p=>p.id===kind.id)} disabled={busy} onToggle={on=>{if(on) setProcessors(old=>[...old,disabledDrafts[kind.id] || originals.find(p=>p.id===kind.id) || {id:kind.id,plugin:`evolve.${kind.id}`,config:{}}]); else {const value=processors.find(p=>p.id===kind.id); if(value)setDisabledDrafts(old=>({...old,[kind.id]:value}));setProcessors(old=>old.filter(p=>p.id!==kind.id));}}} />)}
+      </div>
+      {!processors.length && <p>Keep at least one kind of learning on. To pause all memory, use Enable Memory on Status.</p>}
+      <Button kind="ghost" size="sm" aria-expanded={showModels} onClick={()=>setShowModels(!showModels)}>{showModels ? "Hide model settings" : "Model settings"}</Button>
+      {showModels && processors.map((p,i)=><fieldset className="admin-rule" key={p.id}>
+        <legend>{p.id === "facts" ? "Facts and preferences" : p.id === "guidelines" ? "Guidelines" : p.id}</legend>
+        <TextInput id={`model-${i}`} labelText="Model" helperText="Leave blank to use the configured provider default." value={p.config?.model || p.config?.guidelines_model || ""} onChange={e=>setProcessors(old=>old.map((v,n)=>{
+          if(n!==i)return v; const config={...v.config}; const key="guidelines_model" in config ? "guidelines_model" : "model"; if(e.target.value)config[key]=e.target.value;else delete config[key];return {...v,config};
+        }))} />
+      </fieldset>)}
       {error && <p role="alert">{error}</p>}
     </Modal>
   );

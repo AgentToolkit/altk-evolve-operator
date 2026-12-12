@@ -16,6 +16,23 @@ from pydantic import BaseModel, ConfigDict, Field
 from .manual import content_revision
 
 
+def cleanup_warning_summaries(warnings):
+    summaries = []
+    for warning in warnings or []:
+        text = str(warning)
+        if "carry no metadata.last_accessed" in text:
+            message = "Some memories have no recorded last-use time."
+        elif text.startswith("scan hit the fetch limit"):
+            message = "Only part of the memory store was checked. These results are incomplete."
+        elif text.startswith("Execution cancelled"):
+            message = "The run was stopped. Changes already made were not undone."
+        else:
+            message = "A cleanup check reported a warning. Ask your application maintainer to inspect the run."
+        if message not in summaries:
+            summaries.append(message)
+    return summaries
+
+
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -86,6 +103,7 @@ class PolicyID(Input):
 
 
 class PolicyPut(PolicyID):
+    description: str | None = Field(default=None, max_length=2000)
     name: str = Field(min_length=1, max_length=200)
     policy: dict
     enabled: bool = True
@@ -839,7 +857,9 @@ class ManagementGateway:
         if name == "run_retention":
             from altk_evolve.retention.reports import audit_payload
 
-            return audit_payload(result)
+            report = audit_payload(result)
+            report["warnings"] = cleanup_warning_summaries(result.get("warnings", []))
+            return report
         return result
 
 

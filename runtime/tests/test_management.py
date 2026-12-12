@@ -460,3 +460,38 @@ def test_scored_guidelines_expose_only_authorized_scores(workspace):
         ).status_code
         == 422
     )
+
+
+def test_policy_toggle_payload_preserves_description():
+    from evolve_runtime.management import PolicyPut
+
+    payload = PolicyPut.model_validate(
+        {
+            "policy_id": "unused",
+            "name": "Unused memories",
+            "description": "Shared cleanup",
+            "policy": {"rules": [{"max_unused_days": 90, "action": "delete"}]},
+            "enabled": False,
+        }
+    )
+    assert payload.model_dump()["description"] == "Shared cleanup"
+    assert payload.model_dump()["enabled"] is False
+    with pytest.raises(ValueError):
+        PolicyPut.model_validate({**payload.model_dump(), "unexpected": True})
+
+
+def test_cleanup_warning_summaries_hide_backend_identifiers():
+    from evolve_runtime.management import cleanup_warning_summaries
+
+    messages = cleanup_warning_summaries(
+        [
+            "3 of 13 entities carry no metadata.last_accessed in secret-namespace",
+            "scan hit the fetch limit of 500 in secret-namespace",
+            "private backend detail",
+        ]
+    )
+    assert messages == [
+        "Some memories have no recorded last-use time.",
+        "Only part of the memory store was checked. These results are incomplete.",
+        "A cleanup check reported a warning. Ask your application maintainer to inspect the run.",
+    ]

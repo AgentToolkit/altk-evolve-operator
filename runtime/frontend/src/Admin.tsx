@@ -25,7 +25,7 @@ type Row = Record<string, any>;
 const sections = [
   ["admin_learning_status", "Learning activity"],
   ["admin_list_memories", "Stored memories"],
-  ["list_processing_profiles", "Processing profiles"],
+  ["list_processing_profiles", "Learning configurations"],
   ["protection_status", "Protections"],
   ["list_retention_policies", "Retention policies"],
   ["list_retention_schedules", "Schedules"],
@@ -371,6 +371,7 @@ export function Admin({
   onMemoryChanged: () => void;
 }) {
   const [panel, setPanel] = useState(0);
+  const [technicalOpen, setTechnicalOpen] = useState(false);
   const [selectedOwner, setSelectedOwner] = useState("");
   const [configuration, setConfiguration] = useState("retention");
   const [preferredPolicyId, setPreferredPolicyId] = useState("");
@@ -441,6 +442,7 @@ export function Admin({
         [
           "mark_retention",
           "sweep_retention",
+          "write_retention_policy",
           "delete_retention_policy",
           "cancel_retention_job",
           "recover_retention_job",
@@ -450,6 +452,13 @@ export function Admin({
           throw new Error("Job was not cancellable. Refresh its status.");
         if (op === "recover_retention_job" && !result.acknowledged)
           throw new Error("Job was not acknowledged. Refresh its status.");
+        if (op === "write_retention_policy") {
+          if (result.policy_id !== body.policy_id || result.enabled !== body.enabled)
+            throw new Error("Rule change was not confirmed. Refresh before retrying.");
+          setReport(null);
+          setReportPolicyId(null);
+          setReportFingerprint("");
+        }
         setNotice("Change confirmed.");
         setLoading(true);
         setRevision((n) => n + 1);
@@ -517,7 +526,7 @@ export function Admin({
               <>
                 {op === "protection_status" ? (
                   <>
-                    <p>Changes are managed in deployment configuration.</p>
+                    <p>Additional safeguards are configured when this service is deployed.</p>
                     {data[op].plugins?.length ? (
                       <ul>
                         {data[op].plugins.map((plugin: Row) => (
@@ -530,9 +539,7 @@ export function Admin({
                       </ul>
                     ) : (
                       <p>
-                        No additional automatic exclusion rules are configured.
-                        Cleanup still requires its matching conditions and
-                        deletion confirmation.
+                        No additional safeguards configured.
                       </p>
                     )}
                   </>
@@ -550,42 +557,10 @@ export function Admin({
                     tabIndex={0}
                   >
                     {op === "list_processing_profiles" && (
-                      <table className="admin-profiles">
-                        <thead>
-                          <tr>
-                            <th>Profile</th>
-                            <th>Version</th>
-                            <th>Source</th>
-                            <th>Details</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data[op].items.map((row: Row) => (
-                            <tr key={row.profile_id}>
-                              <td data-label="Profile">{row.profile_id}</td>
-                              <td data-label="Version">{row.revision}</td>
-                              <td data-label="Source">{row.ownership}</td>
-                              <td data-label="Details">
-                                {can("read_processing_profile") && (
-                                  <Button
-                                    kind="ghost"
-                                    size="sm"
-                                    disabled={busy || loading}
-                                    onClick={() =>
-                                      perform("read_processing_profile", {
-                                        profile_id: row.profile_id,
-                                        revision: row.revision,
-                                      })
-                                    }
-                                  >
-                                    Inspect {row.profile_id}
-                                  </Button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                      <ul className="learning-profile-list">{data[op].items.map((row: Row)=><li key={row.profile_id}>
+                        <span>{row.name || row.profile_id}</span>
+                        {can("read_processing_profile") && <Button kind="ghost" size="sm" disabled={busy || loading} onClick={()=>perform("read_processing_profile",{profile_id:row.profile_id,revision:row.revision})}>Inspect {row.profile_id}</Button>}
+                      </li>)}</ul>
                     )}
                     {op === "list_retention_jobs" && (
                       <table className="admin-jobs">
@@ -697,40 +672,10 @@ export function Admin({
                 )}
                 {op === "list_processing_profiles" && profile && (
                   <div className="admin-report">
-                    <h3>
-                      {profile.profile_id} · Revision {profile.revision}
-                    </h3>
-                    {profile.editable && can("write_processing_profile") && (
-                      <Button
-                        kind="tertiary"
-                        disabled={busy || loading}
-                        onClick={() => setEditProfile(profile)}
-                      >
-                        Edit profile
-                      </Button>
-                    )}
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Processor</th>
-                          <th>Plugin</th>
-                          <th>Model</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(profile.manifest?.processors || []).map((p: Row) => (
-                          <tr key={p.id}>
-                            <td>{p.id}</td>
-                            <td>{p.plugin}</td>
-                            <td>
-                              {p.config?.model ||
-                                p.config?.guidelines_model ||
-                                "Default"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <div className="learning-profile-heading"><h3>{profile.name || profile.profile_id}</h3>
+                      {profile.editable && can("write_processing_profile") ? <Button kind="tertiary" size="sm" disabled={busy || loading} onClick={()=>setEditProfile(profile)}>Edit learning</Button> : <p>Managed in deployment configuration.</p>}
+                    </div>
+                    <ul className="learning-profile-behavior">{(profile.manifest?.processors || profile.definition?.processors || []).map((p: Row)=><li key={p.id}>{p.id === "facts" ? "Learns facts and preferences" : p.id === "guidelines" ? "Learns guidelines for future tasks" : `Additional learning: ${p.id}`}</li>)}</ul>
                   </div>
                 )}
               </>
@@ -744,7 +689,7 @@ export function Admin({
         <Column sm={4} md={8} lg={16}>
           <div className="context">
             <div>
-              <h1>Administration</h1>
+              <h1>{technicalOpen ? "Technical settings" : "Administration"}</h1>
 
             </div>
             <Button
@@ -768,7 +713,12 @@ export function Admin({
           )}
         </Column>
       </Grid>
-      <Tabs
+      {technicalOpen && <section className="technical-settings-workspace" aria-label="Technical settings">
+        <Button kind="ghost" onClick={() => setTechnicalOpen(false)}>Back to administration</Button>
+        <p>Available learning configurations. Your application chooses which one it uses.</p>
+        {renderSections(["list_processing_profiles", "protection_status"])}
+      </section>}
+      {!technicalOpen && <Tabs
         selectedIndex={panel}
         onChange={({ selectedIndex }) => setPanel(selectedIndex)}
       >
@@ -939,26 +889,11 @@ export function Admin({
                   ])
                 )}
               </>
-            ) : (
-              <>
-                <Grid>
-                  <Column sm={4} md={8} lg={16}>
-                    <p>
-                      Learning configuration is managed by your application maintainer.
-                      These technical details describe the available processing profiles and safeguards.
-                    </p>
-                  </Column>
-                </Grid>
-                {renderSections([
-                  "list_processing_profiles",
-                  "protection_status",
-                ])}
-              </>
-            )}
+            ) : null}
           </TabPanel>
         </TabPanels>
-      </Tabs>
-      {collection && panel === 2 && configuration === "activity" && (
+      </Tabs>}
+      {!technicalOpen && collection && panel === 2 && configuration === "activity" && (
         <section className="admin-extra" role="status">
           <h2>Collection result</h2>
           <p>
@@ -970,8 +905,8 @@ export function Admin({
           </p>
         </section>
       )}
-      {(can("list_processing_profiles") || can("protection_status")) && <div className="admin-technical-link"><Button kind="ghost" size="sm" onClick={() => { setPanel(2); setConfiguration("learning"); }}>Technical settings</Button></div>}
-      {job && panel === 2 && configuration === "activity" && (
+      {!technicalOpen && (can("list_processing_profiles") || can("protection_status")) && <div className="admin-technical-link"><Button kind="ghost" size="sm" onClick={() => setTechnicalOpen(true)}>Technical settings</Button></div>}
+      {!technicalOpen && job && panel === 2 && configuration === "activity" && (
         <section className="admin-extra">
           <h2>Scheduled run details</h2>
           <p>{data.list_retention_policies?.items?.find((p: Row) => p.policy_id === job.definition?.policy_id)?.name || "Rule name unavailable"} · {({succeeded:"Completed",completed:"Completed",failed:"Failed",running:"Running",queued:"Waiting",cancelled:"Cancelled"} as Row)[job.status] || job.status}</p>

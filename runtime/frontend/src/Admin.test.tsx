@@ -174,7 +174,7 @@ describe("administration integration", () => {
       />,
     );
     openConfiguration(true);
-    await screen.findByText("No processing profiles reported.");
+    await screen.findByText("No learning configurations reported.");
     expect(api).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByRole("heading", { name: "Retention policies" }),
@@ -505,7 +505,7 @@ describe("administration client capacity", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Pool busy");
     expect(
       await screen.findByText(
-        "No additional automatic exclusion rules are configured. Cleanup still requires its matching conditions and deletion confirmation.",
+        "No additional safeguards configured.",
         {},
         { timeout: 2500 },
       ),
@@ -611,4 +611,15 @@ it("refreshes recorded outcomes after an uncertain cleanup result without retryi
  expect(screen.getByRole("button",{name:"Cleanup history"})).toHaveAttribute("aria-pressed","true");
  expect(vi.mocked(api).mock.calls.filter(([path,body])=>path.endsWith("run_retention")&&(body as any)?.dry_run===false)).toHaveLength(1);
  expect(await screen.findByRole("cell",{name:"Deleted"})).toBeVisible();
+});
+
+
+it("opens technical settings outside the cleanup tabs", async () => {
+ const api=vi.fn(async()=>({items:[]})) as Api;
+ render(<Admin api={api} capabilities={{operations:["list_processing_profiles"]}} onMemoryChanged={()=>{}}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Technical settings"}));
+ expect(screen.getByRole("heading",{name:"Technical settings"})).toBeVisible();
+ expect(screen.queryByRole("tab",{name:"Keep & remove memories"})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole("button",{name:"Back to administration"}));
+ expect(screen.getByRole("tab",{name:"Keep & remove memories"})).toBeVisible();
 });

@@ -28,6 +28,57 @@ const previewReport = { dry_run: true, deleted: [], flagged: [{ entity_id: "g1",
 function workspaceProps() {
   return { policies: [policy], schedules: [], capabilities: { operations: ["run_retention", "list_retention_policies", "list_retention_schedules"] }, busy: false, loading: false, onAction: vi.fn(), onConfirm: vi.fn(), onEdit: vi.fn(), report: null as Record<string, any> | null, reportPolicyId: null as string | null, reportFingerprint: undefined as string | undefined };
 }
+describe("persisted cleanup rule switches", () => {
+  const editableProps = () => {
+    const props = workspaceProps();
+    return { ...props, capabilities: { operations: [...props.capabilities.operations, "write_retention_policy"] } };
+  };
+  it("preserves every rule and description and waits for persisted state without changing selection", () => {
+    const props = editableProps();
+    const second = { ...policy, policy_id: "second", name: "Second", description: "Keep this description", policy: { rules: [{ action: "delete", entity_type: "fact", max_unused_days: 90, cascade_derived: true, on_missing_access_signal: "skip" }, { action: "flag", entity_type: "guideline", max_age_days: 30 }] } };
+    const onSelect = vi.fn();
+    const { rerender } = render(<RetentionWorkspace {...props} policies={[policy, second]} onSelect={onSelect} />);
+    const toggle = screen.getByRole("switch", { name: /Delete facts unused/ });
+    fireEvent.click(toggle);
+    expect(props.onAction).toHaveBeenLastCalledWith("write_retention_policy", { policy_id: second.policy_id, name: second.name, description: second.description, policy: second.policy, enabled: false });
+    expect(toggle).toBeChecked();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(props.onConfirm).not.toHaveBeenCalled();
+    rerender(<RetentionWorkspace {...props} policies={[policy, { ...second, enabled: false }]} onSelect={onSelect} />);
+    expect(toggle).not.toBeChecked();
+  });
+  it("requires confirmation before enabling a rule used by an active destructive schedule", () => {
+    const props = editableProps();
+    const off = { ...policy, enabled: false, policy: { rules: [{ action: "delete", entity_type: "fact", max_unused_days: 90 }] } };
+    render(<RetentionWorkspace {...props} policies={[off]} schedules={[{ schedule_id: "daily", definition: { policy_id: off.policy_id, dry_run: false, spec: { suspend: false } } }]} />);
+    fireEvent.click(screen.getByRole("switch"));
+    expect(props.onAction).not.toHaveBeenCalled();
+    expect(props.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ op: "write_retention_policy", body: expect.objectContaining({ policy: off.policy, enabled: true }) }));
+    expect(screen.getByRole("switch")).not.toBeChecked();
+  });
+  it("enables unscheduled rules directly and describes no automatic schedule clearly", () => {
+    const props = editableProps();
+    render(<RetentionWorkspace {...props} policies={[{ ...policy, enabled: false }]} />);
+    expect(screen.getByRole("heading", { name: "Automatically runs" })).toBeVisible();
+    expect(screen.getByText("Does not automatically run")).toBeVisible();
+    fireEvent.click(screen.getByRole("switch"));
+    expect(props.onAction).toHaveBeenCalledWith("write_retention_policy", expect.objectContaining({ enabled: true }));
+    expect(props.onConfirm).not.toHaveBeenCalled();
+  });
+  it("disables switches without write access, while loading or busy, and for unknown state", () => {
+    const props = workspaceProps();
+    const { rerender } = render(<RetentionWorkspace {...props} />);
+    expect(screen.getByRole("switch")).toBeDisabled();
+    const editable = editableProps();
+    rerender(<RetentionWorkspace {...editable} busy />);
+    expect(screen.getByRole("switch")).toBeDisabled();
+    rerender(<RetentionWorkspace {...editable} loading />);
+    expect(screen.getByRole("switch")).toBeDisabled();
+    rerender(<RetentionWorkspace {...editable} policies={[{ ...policy, enabled: undefined }]} />);
+    expect(screen.getByRole("switch")).toBeDisabled();
+    expect(screen.getByText("State unknown")).toBeVisible();
+  });
+});
 describe("compact retention workspace", () => {
   it("previews selection once through parent busy and loading cycles", () => {
     const props = workspaceProps();
@@ -85,6 +136,7 @@ describe("compact retention workspace", () => {
   it("describes actual conditions instead of internal names", () => {
     expect(ruleDescription(policy)).toBe("Review guidelines older than 90 days");
     expect(ruleDescription({ policy: { rules: [{ action: "delete", entity_type: "trajectory", max_age_days: 1 }] } })).toBe("Delete trajectories older than 1 day");
+    expect(ruleDescription({ policy: { rules: ["fact", "guideline"].map(entity_type => ({ name: entity_type, entity_type, action: "delete", max_unused_days: 90 })) } })).toBe("Delete facts and guidelines unused for 90 days");
   });
   it("groups private records by owner without exposing IDs or contents", () => {
     const props = workspaceProps();

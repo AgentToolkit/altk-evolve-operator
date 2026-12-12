@@ -51,7 +51,7 @@ it("profile save pins the observed revision and preserves processor configuratio
       onSaved={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Save revision" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith("/actions/write_processing_profile", {
       profile_id: "standard",
