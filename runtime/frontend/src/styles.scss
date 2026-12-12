@@ -1971,3 +1971,4 @@ figcaption {
 .status-configuration .effective-settings dd { color: var(--cds-text-secondary); }
 .configuration-owner { color: var(--cds-text-secondary); font-size: .75rem; margin: .25rem 0 0; }
 @media (max-width: 671px) { .status-configuration { row-gap: 1.5rem; } }
+.status-configuration { margin-inline: 0; }
