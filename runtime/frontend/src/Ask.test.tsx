@@ -170,12 +170,17 @@ describe("Ask workflow integration", () => {
         {
           id: "source:s1",
           kind: "source",
-          data: { quote: "Keep updates brief unless I ask for detail." },
+          data: { quote: "Keep updates brief unless I ask for detail.", source_revision: "source-revision-proof" },
         },
         {
           id: "source:s2",
           kind: "source",
           data: { quote: "Keep updates brief unless I ask for detail." },
+        },
+        {
+          id: "attribution:receipt",
+          kind: "attribution",
+          data: { event: "supplied_to_model", event_id: "machine-event", turn_id: "machine-turn", revisions: ["r1"] },
         },
         {
           id: "source:unrelated",
@@ -247,12 +252,20 @@ describe("Ask workflow integration", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All evidence" }));
     expect(screen.getByText("An unrelated source.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "What could not be checked" })).toBeVisible();
     expect(screen.getByText("No outcome inferred.")).toBeVisible();
+    expect(screen.queryByText("supplied_to_model")).not.toBeInTheDocument();
+    expect(screen.queryByText("machine-event")).not.toBeInTheDocument();
+    expect(screen.queryByText("source-revision-proof")).not.toBeInTheDocument();
     expect(
       screen.getByText("Preference needs clarification"),
     ).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Full audit" }));
     expect(screen.getByText("configured-model")).toBeVisible();
+    screen.getAllByText("No outcome inferred.").forEach(element => expect(element).toBeVisible());
+    expect(screen.getByText("supplied_to_model")).toBeVisible();
+    expect(screen.getByText("machine-event")).toBeVisible();
+    expect(screen.getByText("source-revision-proof")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Back to answer" }));
     expect(screen.getByText("Preference needs clarification")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Review correction" }));

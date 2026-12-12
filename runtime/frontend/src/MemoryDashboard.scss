@@ -11,16 +11,16 @@
 .memory-metrics > div {
   background: theme.$layer-02;
   border: 1px solid theme.$border-subtle-01;
-  padding: 1.25rem 1.5rem;
+  padding: .75rem 1rem;
 }
 .memory-metrics span {
   display: block;
   color: theme.$text-secondary;
   font-size: 0.875rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: .25rem;
 }
 .memory-metrics strong {
-  font-size: 2.25rem;
+  font-size: 1.75rem;
   font-weight: 400;
   line-height: 1.2;
 }
@@ -34,7 +34,7 @@
 .memory-composition {
   background: theme.$layer-02;
   border: 1px solid theme.$border-subtle-01;
-  padding: 1.5rem;
+  padding: 1rem;
   min-width: 0;
 }
 .memory-dashboard h3 {
@@ -63,8 +63,8 @@
 .memory-bar-chart {
   display: flex;
   gap: 1rem;
-  height: 170px;
-  margin-top: 2rem;
+  height: 110px;
+  margin-top: 1rem;
 }
 .memory-axis {
   display: flex;
@@ -145,7 +145,7 @@
   background: theme.$layer-02;
 }
 .memory-users-heading {
-  padding: 1.25rem 1.5rem;
+  padding: .75rem 1rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -419,3 +419,10 @@
   }
 }
 @media(max-width:800px){.user-memory-summary {max-width:calc(100vw - 7rem);}}
+
+@media (max-width: 671px) {
+  .memory-dashboard { display: flex; flex-direction: column; padding: 1rem; }
+  .memory-metrics { order: 0; }
+  .memory-users { order: 1; margin-bottom: 1.5rem; }
+  .memory-graphs { order: 2; }
+}

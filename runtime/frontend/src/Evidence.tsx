@@ -47,8 +47,8 @@ export function EvidenceView({ value, api }: { value: unknown; api?: Api }) {
           {groups.map((group, i) => <section key={i} className="source-conversation" aria-label={`Source ${i + 1}`}>
             {group.reference && <div className="source-conversation-reference">
               <span className="source-caption">Conversation</span>
-              {conversationLink(group.reference.conversation_url) ? <Link href={conversationLink(group.reference.conversation_url)} target="_blank" rel="noopener noreferrer" title="Open original conversation (new tab)">
-                {group.reference.conversation_id}
+              {conversationLink(group.reference.conversation_url) ? <Link href={conversationLink(group.reference.conversation_url)} target="_blank" rel="noopener noreferrer" title={`Open original conversation ${group.reference.conversation_id} (new tab)`}>
+                View conversation
               </Link> : <span title={group.reference.conversation_id}>
                 <CodeSnippet type="inline" copyText={group.reference.conversation_id} copyButtonDescription="Copy conversation ID" aria-label="Copy conversation ID">
                   {group.reference.conversation_id.length > 36 ? `${group.reference.conversation_id.slice(0, 16)}…${group.reference.conversation_id.slice(-8)}` : group.reference.conversation_id}

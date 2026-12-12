@@ -128,6 +128,8 @@ function CreateRetention({
   preferredPolicyId,
   onSaved,
   disabled,
+  request,
+  onClose,
 }: {
   api: Api;
   capabilities: Capabilities;
@@ -135,13 +137,16 @@ function CreateRetention({
   preferredPolicyId?: string;
   onSaved: (policyId?: string) => void;
   disabled: boolean;
+  request: { kind: string; policyId?: string };
+  onClose: () => void;
 }) {
-  const [kind, setKind] = useState(""),
-    [id, setId] = useState(""),
+  const [kind, setKind] = useState(request.kind),
+    [id, setId] = useState(`${request.kind === "policy" ? "cleanup" : "schedule"}-${crypto.randomUUID()}`),
     [name, setName] = useState(""),
     [days, setDays] = useState("90"),
     [action, setAction] = useState("flag"),
-    [policy, setPolicy] = useState(""),
+    [memoryType, setMemoryType] = useState(""),
+    [policy, setPolicy] = useState(request.policyId || preferredPolicyId || policies[0]?.policy_id || ""),
     [frequency, setFrequency] = useState("daily"),
     [time, setTime] = useState("02:00"),
     [weekday, setWeekday] = useState("1"),
@@ -156,50 +161,9 @@ function CreateRetention({
   const isPolicy = canPolicy && (kind === "policy" || !canSchedule);
   if (!canPolicy && !canSchedule) return null;
   return (
-    <Grid className="admin-group">
-      <Column sm={4} md={8} lg={16}>
-        <h2>
-          {policies.length ? "Add a cleanup rule" : "Start with a cleanup rule"}
-        </h2>
-        <div className="admin-actions">
-          {canPolicy && (
-            <Button
-              kind="tertiary"
-              disabled={busy || disabled}
-              aria-pressed={kind === "policy"}
-              onClick={() => {
-                setKind("policy");
-                setId(`cleanup-${crypto.randomUUID()}`);
-                setError("");
-                setNotice("");
-              }}
-            >
-              Create cleanup rule
-            </Button>
-          )}
-          {canSchedule && policies.length > 0 && (
-            <Button
-              kind="tertiary"
-              disabled={busy || disabled}
-              aria-pressed={kind === "schedule"}
-              onClick={() => {
-                setKind("schedule");
-                setPolicy(policies.some(p => p.policy_id === preferredPolicyId) ? preferredPolicyId! : policies[0]?.policy_id || "");
-                setId(`schedule-${crypto.randomUUID()}`);
-                setError("");
-                setNotice("");
-              }}
-            >
-              Set up automatic runs
-            </Button>
-          )}
-        </div>
-        {notice && !kind && <p role="status">{notice}</p>}
-        {kind && (
-          <section aria-label={isPolicy ? "Create policy" : "Create schedule"}>
-            <h3>{isPolicy ? "New cleanup rule" : "Automatic cleanup"}</h3>
+    <Modal open passiveModal size="sm" modalHeading={isPolicy ? "New cleanup rule" : "Automatic runs"} onRequestClose={() => !busy && onClose()}>
             <form
-              className="admin-form"
+              className="admin-form cleanup-create-form"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (busy || disabled) return;
@@ -225,6 +189,7 @@ function CreateRetention({
                               name: "age-limit",
                               max_age_days: Number(days),
                               action,
+                              entity_type: memoryType || null,
                             },
                           ],
                         },
@@ -258,6 +223,7 @@ function CreateRetention({
                   setKind("");
                   onSaved(isPolicy ? id : undefined);
                   setId("");
+                  onClose();
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -275,43 +241,19 @@ function CreateRetention({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                   />
-                  <TextInput
-                    id="policy-age"
-                    labelText="Older than (days)"
-                    type="number"
-                    min={0}
-                    step={1}
-                    required
-                    value={days}
-                    onChange={(e) => setDays(e.target.value)}
-                  />
-                  <Select
-                    id="policy-action"
-                    labelText="What should happen?"
-                    value={action}
-                    onChange={(e) => setAction(e.target.value)}
-                  >
-                    <SelectItem value="flag" text="Flag for review" />
-                    <SelectItem value="delete" text="Permanently delete" />
-                  </Select>
-                  <p>
-                    Memories created more than {days || "…"} days ago will be{" "}
-                    {action === "delete"
-                      ? "permanently deleted"
-                      : "marked for review and kept"}{" "}
-                    when this rule runs. This applies to all users and all
-                    memory types in this shared memory store. Age is measured
-                    from creation, not last use. Saving changes no memories;
-                    preview comes next.
-                  </p>
-                  {action === "flag" && (
-                    <p>
-                      Review flags do not stop agents from using memories or
-                      delete them later. See the records in Cleanup history. To
-                      remove them, change the action to permanently delete and
-                      preview again.
-                    </p>
-                  )}
+                  <div className="cleanup-rule-sentence">
+                    <Select id="policy-action" labelText="Action" value={action} onChange={e => setAction(e.target.value)}>
+                      <SelectItem value="flag" text="Flag for review" />
+                      <SelectItem value="delete" text="Permanently delete" />
+                    </Select>
+                    <Select id="policy-type" labelText="Memory type" value={memoryType} onChange={e => setMemoryType(e.target.value)}>
+                      <SelectItem value="" text="All memories" />
+                      <SelectItem value="fact" text="Facts" />
+                      <SelectItem value="guideline" text="Guidelines" />
+                    </Select>
+                    <TextInput id="policy-age" labelText="Older than (days)" type="number" min={0} step={1} required value={days} onChange={e => setDays(e.target.value)} />
+                  </div>
+                  <p>{action === "flag" ? "Flagged memories stay available to agents." : "Deletion is permanent."} Saving only creates the rule. Automatic runs stay off.</p>
                 </>
               ) : (
                 <>
@@ -410,15 +352,12 @@ function CreateRetention({
                 type="button"
                 kind="ghost"
                 disabled={busy || disabled}
-                onClick={() => setKind("")}
+                onClick={onClose}
               >
                 Cancel creation
               </Button>
             </form>
-          </section>
-        )}
-      </Column>
-    </Grid>
+    </Modal>
   );
 }
 
@@ -435,7 +374,9 @@ export function Admin({
   const [selectedOwner, setSelectedOwner] = useState("");
   const [configuration, setConfiguration] = useState("retention");
   const [preferredPolicyId, setPreferredPolicyId] = useState("");
+  const [reportFingerprint, setReportFingerprint] = useState("");
   const [reportPolicyId, setReportPolicyId] = useState<string | null>(null);
+  const [createRetention, setCreateRetention] = useState<{kind: string; policyId?: string} | null>(null);
   const [editPolicy, setEditPolicy] = useState<Row | null>(null);
   const [editProfile, setEditProfile] = useState<Row | null>(null);
   const [job, setJob] = useState<Row | null>(null);
@@ -482,9 +423,11 @@ export function Admin({
   async function perform(op: string, body: Row) {
     if (busy || loading) return;
     setBusy(true);
+    const requestFingerprint = JSON.stringify(data.list_retention_policies?.items?.find((p: Row) => p.policy_id === body.policy_id));
     if (op === "run_retention") {
       setReport(null);
       setReportPolicyId(null);
+      setReportFingerprint("");
     }
     setActionError("");
     setNotice("");
@@ -519,6 +462,7 @@ export function Admin({
           );
         setReport(result);
         setReportPolicyId(body.policy_id);
+        setReportFingerprint(requestFingerprint);
         if (!body.dry_run) {
           onMemoryChanged();
           setLoading(true);
@@ -801,7 +745,7 @@ export function Admin({
           <div className="context">
             <div>
               <h1>Administration</h1>
-              <p>Memory for this application.</p>
+
             </div>
             <Button
               kind="ghost"
@@ -898,14 +842,7 @@ export function Admin({
                   >
                     Cleanup history
                   </Button>
-                  <Button
-                    kind="ghost"
-                    className="configuration-choice"
-                    aria-pressed={configuration === "learning"}
-                    onClick={() => setConfiguration("learning")}
-                  >
-                    Processing settings
-                  </Button>
+
                 </div>
               </Column>
             </Grid>
@@ -923,6 +860,8 @@ export function Admin({
                 {!errors.list_retention_policies &&
                   !errors.list_retention_schedules && (
                     <RetentionWorkspace
+                      onCreate={() => setCreateRetention({kind: "policy"})}
+                      onSchedule={(policyId) => setCreateRetention({kind: "schedule", policyId})}
                       memories={data.admin_list_memories?.items || []}
                       preferredPolicyId={preferredPolicyId}
                       onSelect={setPreferredPolicyId}
@@ -936,21 +875,25 @@ export function Admin({
                       onEdit={setEditPolicy}
                       report={report}
                       reportPolicyId={reportPolicyId}
+                      reportFingerprint={reportFingerprint}
                     />
                   )}
-                <CreateRetention
+                {createRetention && <CreateRetention
+                  request={createRetention}
+                  onClose={() => setCreateRetention(null)}
                   preferredPolicyId={preferredPolicyId}
                   api={api}
                   capabilities={capabilities}
                   policies={data.list_retention_policies?.items || []}
                   disabled={busy || loading}
                   onSaved={(policyId) => {
+                    setNotice(policyId ? "Rule saved." : "Schedule saved in stopped state. Start it when ready.");
                     if (policyId) setPreferredPolicyId(policyId);
                     setReport(null);
                     setLoading(true);
                     setRevision((n) => n + 1);
                   }}
-                />
+                />}
               </>
             ) : configuration === "activity" ? (
               <>
@@ -1001,11 +944,8 @@ export function Admin({
                 <Grid>
                   <Column sm={4} md={8} lg={16}>
                     <p>
-                      These are available processing profiles. This view does
-                      not report the application's selected profile or when it
-                      sends conversations for learning. Ask the application
-                      maintainer to check those settings in the agent
-                      integration.
+                      Learning configuration is managed by your application maintainer.
+                      These technical details describe the available processing profiles and safeguards.
                     </p>
                   </Column>
                 </Grid>
@@ -1030,6 +970,7 @@ export function Admin({
           </p>
         </section>
       )}
+      {(can("list_processing_profiles") || can("protection_status")) && <div className="admin-technical-link"><Button kind="ghost" size="sm" onClick={() => { setPanel(2); setConfiguration("learning"); }}>Technical settings</Button></div>}
       {job && panel === 2 && configuration === "activity" && (
         <section className="admin-extra">
           <h2>Scheduled run details</h2>
@@ -1064,7 +1005,7 @@ export function Admin({
       )}
       <Modal
         open={!!pending}
-        danger
+        danger={pending?.op !== "run_retention" || !!report?.deleted?.length}
         modalHeading={pending?.heading || "Confirm change"}
         primaryButtonText={
           busy

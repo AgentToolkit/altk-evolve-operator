@@ -99,7 +99,7 @@ function openConfiguration(learning = false) {
   fireEvent.click(screen.getByRole("tab", { name: "Keep & remove memories" }));
   if (learning)
     fireEvent.click(
-      screen.getByRole("button", { name: "Processing settings" }),
+      screen.getByRole("button", { name: "Technical settings" }),
     );
 }
 
@@ -205,21 +205,18 @@ describe("administration integration", () => {
       />,
     );
     openConfiguration();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Preview impact" }),
-    );
-    await screen.findByText("Preview result");
+    await screen.findByRole("button", { name: "Delete 1 memory…" });
     expect(api).toHaveBeenCalledWith("/actions/run_retention", {
       policy_id: "old",
       dry_run: true,
     });
     expect(changed).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Apply cleanup rule…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 1 memory…" }));
     expect(api).not.toHaveBeenCalledWith("/actions/run_retention", {
       policy_id: "old",
       dry_run: false,
     });
-    expect(screen.getByRole("dialog")).toHaveTextContent("1 memory to permanently delete");
+    expect(screen.getByRole("dialog")).toHaveTextContent("1 memory");
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
     expect(api).toHaveBeenCalledWith("/actions/run_retention", {
@@ -233,7 +230,7 @@ describe("administration integration", () => {
         ? {
             items: [
               policy,
-              { ...policy, policy_id: "other", name: "Other memories" },
+              { ...policy, policy_id: "other", name: "Other memories", policy: {rules:[{action:"delete",max_age_days:30}]} },
             ],
           }
         : {
@@ -253,18 +250,15 @@ describe("administration integration", () => {
       />,
     );
     openConfiguration();
+    await screen.findByRole("button", { name: "Delete 1 memory…" });
+    expect(screen.getByRole("button", { name: "Delete 1 memory…" })).toBeEnabled();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Preview impact" }),
-    );
-    await screen.findByText("Preview result");
-    expect(screen.getByRole("button", { name: "Apply cleanup rule…" })).toBeEnabled();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Other memories · Available to run" }),
+      screen.getByRole("button", { name: /Delete memories older than 30 days/ }),
     );
     expect(
-      screen.queryByRole("button", { name: "Apply cleanup rule…" }),
+      screen.queryByRole("button", { name: "Delete 1 memory…" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("Preview result")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name:/1 memory matches/})).not.toBeInTheDocument();
     expect(
       vi
         .mocked(api)
@@ -304,10 +298,7 @@ describe("administration integration", () => {
     );
     openConfiguration();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Manage schedules…" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Start automatic cleanup…" }),
+      await screen.findByRole("button", { name: "Start…" }),
     );
     fireEvent.click(
       screen.getByRole("button", {
@@ -337,13 +328,13 @@ describe("administration integration", () => {
       <Admin
         api={api}
         capabilities={{
-          operations: ["list_retention_policies", "write_retention_schedule"],
+          operations: ["list_retention_policies", "list_retention_schedules", "write_retention_schedule"],
         }}
         onMemoryChanged={() => {}}
       />,
     );
     openConfiguration();
-    await screen.findByText("Old memories");
+    await screen.findByRole("button", {name:/Delete memories older than 90 days/});
     fireEvent.click(
       screen.getByRole("button", { name: "Set up automatic runs" }),
     );
@@ -483,7 +474,7 @@ describe("administration client capacity", () => {
     );
     openConfiguration();
     await screen.findByText(
-      "No cleanup rules are reported. Create your first rule below.",
+      "No cleanup rules yet.",
     );
     await act(async () =>
       finish({ items: [{ profile_id: "obsolete", revision: 1 }] }),
@@ -541,12 +532,9 @@ describe("administration client capacity", () => {
       />,
     );
     openConfiguration();
+    await screen.findByRole("button", { name: "Delete 1 memory…" });
     fireEvent.click(
-      await screen.findByRole("button", { name: "Preview impact" }),
-    );
-    await screen.findByText("Preview result");
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Apply cleanup rule…" }),
+      await screen.findByRole("button", { name: "Delete 1 memory…" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Pool busy");
@@ -563,7 +551,7 @@ describe("administration client capacity", () => {
   });
 });
 
-it("requires confirmation before sweeping candidates", async () => {
+it("does not expose maintainer recovery operations in the administrator workspace", async () => {
   const api = vi.fn(async (path: string) =>
     path.endsWith("list_retention_policies")
       ? { items: [policy] }
@@ -594,33 +582,18 @@ it("requires confirmation before sweeping candidates", async () => {
     />,
   );
   openConfiguration();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Manage cleanup rule…" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Interrupted cleanup tools" }));
-  const sweep = await screen.findByRole("button", {
-    name: "Finish pending deletions…",
-  });
-  await waitFor(() => expect(sweep).toBeEnabled());
-  fireEvent.click(sweep);
-  expect(api).not.toHaveBeenCalledWith(
-    "/actions/sweep_retention",
-    expect.anything(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-  await waitFor(() =>
-    expect(api).toHaveBeenCalledWith("/actions/sweep_retention", {
-      policy_id: "old",
-    }),
-  );
+  await screen.findByRole("button", {name: /Delete memories older than 90 days/});
+  expect(screen.queryByRole("button",{name:"Interrupted cleanup tools"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Finish pending deletions…"})).not.toBeInTheDocument();
+  expect(api).not.toHaveBeenCalledWith("/actions/sweep_retention",expect.anything());
 });
 
 it("does not offer apply after a preview with no changes",async()=>{
  const api=vi.fn(async(path:string)=>path.endsWith("list_retention_policies")?{items:[policy]}:{dry_run:true,deleted:[],flagged:[],skipped:[]}) as Api;
  render(<Admin api={api} capabilities={{operations:["list_retention_policies","run_retention"]}} onMemoryChanged={()=>{}}/>);
- openConfiguration();fireEvent.click(await screen.findByRole("button",{name:"Preview impact"}));
- expect(await screen.findByText(/There is nothing to apply/)).toBeVisible();
- expect(screen.queryByRole("button",{name:"Apply cleanup rule…"})).not.toBeInTheDocument();
+ openConfiguration();
+ expect(await screen.findByText(/No memories need cleanup/)).toBeVisible();
+ expect(screen.queryByRole("button",{name:"Delete 1 memory…"})).not.toBeInTheDocument();
 });
 it("refreshes recorded outcomes after an uncertain cleanup result without retrying deletion",async()=>{
  const changed=vi.fn();
@@ -631,8 +604,8 @@ it("refreshes recorded outcomes after an uncertain cleanup result without retryi
   throw new ApiError("Server error",500);
  }) as Api;
  render(<Admin api={api} capabilities={{operations:["list_retention_policies","run_retention","retention_audit"]}} onMemoryChanged={changed}/>);
- openConfiguration();fireEvent.click(await screen.findByRole("button",{name:"Preview impact"}));
- fireEvent.click(await screen.findByRole("button",{name:"Apply cleanup rule…"}));fireEvent.click(screen.getByRole("button",{name:"Confirm"}));
+ openConfiguration();
+ fireEvent.click(await screen.findByRole("button",{name:"Delete 1 memory…"}));fireEvent.click(screen.getByRole("button",{name:"Confirm"}));
  expect(await screen.findByRole("alert")).toHaveTextContent("Some memories may already have changed");
  await waitFor(()=>expect(changed).toHaveBeenCalledOnce());
  expect(screen.getByRole("button",{name:"Cleanup history"})).toHaveAttribute("aria-pressed","true");

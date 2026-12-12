@@ -361,7 +361,9 @@ export function Ask({
               <h2>{evidenceId ? "Source" : "Evidence"}</h2>
               {result.evidence.length === 0 && <p>No evidence was returned.</p>}
               {result.evidence
-                .filter((item) => !evidenceId || item.id === evidenceId)
+                .filter((item) => evidenceId
+                  ? item.id === evidenceId
+                  : ["memory", "source", "interaction"].includes(item.kind))
                 .map((item) => (
                   <section
                     id={`evidence-${encodeURIComponent(item.id)}`}
@@ -382,13 +384,16 @@ export function Ask({
                 ))}
               {!evidenceId && !!result.answer.limitations?.length && (
                 <section>
-                  <h3>Limits</h3>
+                  <h3>What could not be checked</h3>
                   <ul>
-                    {result.answer.limitations.map((limit, i) => (
-                      <li key={i}>{limit}</li>
+                    {result.answer.limitations.map((limit, index) => (
+                      <li key={index}>{limit}</li>
                     ))}
                   </ul>
                 </section>
+              )}
+              {!evidenceId && result.evidence.length > 0 && !result.evidence.some(item => ["memory", "source", "interaction"].includes(item.kind)) && (
+                <p>No readable memory or source excerpts were returned. Technical evidence is available in Full audit.</p>
               )}
               <Button
                 kind="ghost"
@@ -478,7 +483,7 @@ function EvidenceContent({ data }: { data: Record<string, unknown> }) {
   const content = typeof data.content === "string" ? data.content : null;
   const quote = typeof data.quote === "string" ? data.quote : null;
   if (content === null && quote === null && messages.length === 0)
-    return <Records value={data} />;
+    return <p>No readable excerpt was returned. Open the technical record or full audit to inspect the available evidence.</p>;
   return (
     <>
       {content !== null && <p>{content}</p>}

@@ -154,6 +154,14 @@ export function AdminStatus({
   return (
     <Grid className="admin-task-home learning-status">
       <Column sm={4} md={8} lg={16}>
+        <div className="learning-settings">
+          {!loading && (
+            <Preferences api={api} capabilities={capabilities} admin />
+          )}
+
+        </div>
+      </Column>
+      <Column sm={4} md={8} lg={16}>
         <div className="learning-heading">
           <div>
             <h2>Learning activity</h2>
@@ -525,14 +533,7 @@ export function AdminStatus({
           </section>
         </Column>
       )}
-      <Column sm={4} md={8} lg={16}>
-        <div className="learning-settings">
-          {!loading && (
-            <Preferences api={api} capabilities={capabilities} admin />
-          )}
 
-        </div>
-      </Column>
     </Grid>
   );
 }

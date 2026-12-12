@@ -210,3 +210,46 @@ it("reveals usage safeguards for deletion and clears source wait when its requir
     ),
   );
 });
+
+it("edits an age-only rule as a sentence and preserves saved metadata", async () => {
+  const api = vi.fn(async () => ({})) as unknown as Api;
+  const rule = { name: "internal-name", action: "flag", entity_type: "guideline", max_age_days: 1, on_missing_access_signal: "skip", cascade_derived: false };
+  render(<PolicyEditor record={{ policy_id: "p", name: "Old guidelines", enabled: true, policy: { rules: [rule], schema_version: 1 } }} api={api} onClose={() => {}} onSaved={() => {}} />);
+  expect(screen.queryByLabelText("Condition name")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add condition" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Action"), { target: { value: "delete" } });
+  fireEvent.change(screen.getByLabelText("Memory type"), { target: { value: "fact" } });
+  fireEvent.change(screen.getByLabelText("Age in days"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("switch"));
+  fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", {
+    policy_id: "p", name: "Old guidelines", enabled: false,
+    policy: { schema_version: 1, rules: [{ ...rule, action: "delete", entity_type: "fact", max_age_days: 2 }] },
+  }));
+});
+
+it("prevents saving a missing or negative age without switching editors", () => {
+  render(<PolicyEditor record={{ name: "Rule", enabled: true, policy: { rules: [{ name: "age", action: "flag", max_age_days: 1 }] } }} api={vi.fn() as unknown as Api} onClose={() => {}} onSaved={() => {}} />);
+  const age = screen.getByLabelText("Age in days");
+  for (const value of ["", "-1"]) {
+    fireEvent.change(age, { target: { value } });
+    expect(screen.getByRole("button", { name: "Save cleanup rule" })).toBeDisabled();
+    expect(screen.queryByLabelText("Condition name")).not.toBeInTheDocument();
+  }
+  fireEvent.change(age, { target: { value: "0" } });
+  expect(screen.getByRole("button", { name: "Save cleanup rule" })).toBeEnabled();
+});
+
+it.each([
+  { entity_type: "trajectory" }, { entity_type: "custom" },
+  { max_unused_days: 30 }, { source_deleted: true },
+  { cascade_derived: true }, { future_condition: "keep" },
+])("retains the advanced editor and complete payload for complex rules: %j", async (extra) => {
+  const api = vi.fn(async () => ({})) as unknown as Api;
+  const rule = { name: "complex", action: "delete", max_age_days: 10, ...extra };
+  render(<PolicyEditor record={{ policy_id: "p", name: "Rule", enabled: true, policy: { rules: [rule] } }} api={api} onClose={() => {}} onSaved={() => {}} />);
+  expect(screen.getByLabelText("Condition name")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Age in days")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save cleanup rule" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_policy", expect.objectContaining({ policy: { rules: [rule] } })));
+});

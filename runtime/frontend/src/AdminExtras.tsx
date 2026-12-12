@@ -263,6 +263,26 @@ export function AdminInventory({
   );
 }
 
+function isSimpleAgePolicy(record: Row): boolean {
+  const rules = record.policy?.rules;
+  if (!Array.isArray(rules) || rules.length !== 1) return false;
+  const rule = rules[0];
+  const knownFields = new Set([
+    "name", "action", "entity_type", "max_age_days", "max_unused_days",
+    "source_deleted", "min_source_deleted_days", "cascade_derived",
+    "on_missing_access_signal",
+  ]);
+  return (
+    Object.keys(rule).every((key) => knownFields.has(key)) &&
+    ["flag", "delete"].includes(rule.action) &&
+    [null, undefined, "", "fact", "guideline"].includes(rule.entity_type) &&
+    typeof rule.max_age_days === "number" &&
+    Number.isFinite(rule.max_age_days) && rule.max_age_days >= 0 &&
+    rule.max_unused_days == null && !rule.source_deleted &&
+    rule.min_source_deleted_days == null && !rule.cascade_derived
+  );
+}
+
 export function PolicyEditor({
   record,
   api,
@@ -279,6 +299,8 @@ export function PolicyEditor({
     [rules, setRules] = useState<Row[]>(record.policy?.rules || []),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [simple] = useState(() => isSimpleAgePolicy(record));
+  const invalidAge = simple && (rules[0].max_age_days == null || !Number.isFinite(rules[0].max_age_days) || rules[0].max_age_days < 0);
   const update = (i: number, k: string, v: unknown) =>
     setRules((old) => old.map((r, n) => (n === i ? { ...r, [k]: v } : r)));
   return (
@@ -287,7 +309,7 @@ export function PolicyEditor({
       modalHeading={`Edit cleanup rule: ${record.name}`}
       primaryButtonText="Save cleanup rule"
       secondaryButtonText="Cancel"
-      primaryButtonDisabled={busy || !name.trim()}
+      primaryButtonDisabled={busy || !name.trim() || invalidAge}
       onRequestClose={() => !busy && onClose()}
       onRequestSubmit={async () => {
         setBusy(true);
@@ -308,17 +330,60 @@ export function PolicyEditor({
         }
       }}
     >
-      <p>
-        Saving changes no memories now. Changes also affect automatic runs using
-        this cleanup rule. Conditions are checked in order; the first match
-        wins.
-      </p>
+      <p>Saving updates this rule for future runs. No memories change now.</p>
+      {!simple && <p>Conditions are checked in order; the first match wins.</p>}
       <TextInput
         id="policy-edit-name"
         labelText="Cleanup rule name"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
+      {simple ? (
+        <div className="policy-edit-simple">
+          <div className="admin-rule-sentence">
+            <Select
+              id="simple-rule-action"
+              labelText="Action"
+              hideLabel
+              value={rules[0].action}
+              onChange={(e) => update(0, "action", e.target.value)}
+            >
+              <SelectItem value="flag" text="Review" />
+              <SelectItem value="delete" text="Delete" />
+            </Select>
+            <Select
+              id="simple-rule-type"
+              labelText="Memory type"
+              hideLabel
+              value={rules[0].entity_type || ""}
+              onChange={(e) => update(0, "entity_type", e.target.value || null)}
+            >
+              <SelectItem value="" text="all memories" />
+              <SelectItem value="fact" text="facts" />
+              <SelectItem value="guideline" text="guidelines" />
+            </Select>
+            <span>after</span>
+            <TextInput
+              id="simple-rule-days"
+              labelText="Age in days"
+              hideLabel
+              type="number"
+              min={0}
+              value={rules[0].max_age_days ?? ""}
+              invalid={invalidAge}
+              invalidText="Enter zero or more days."
+              onChange={(e) => update(0, "max_age_days", e.target.value === "" ? null : Number(e.target.value))}
+            />
+            <span>days.</span>
+          </div>
+          <p className="admin-caption">
+            {rules[0].action === "delete"
+              ? "Permanently deletes matching memories."
+              : "Flags matching memories for review and keeps them stored."}
+            {" "}Age is measured from creation.
+          </p>
+        </div>
+      ) : null}
       <Toggle
         id="policy-enabled"
         labelText="Cleanup rule enabled"
@@ -327,7 +392,8 @@ export function PolicyEditor({
         toggled={enabled}
         onToggle={setEnabled}
       />
-      <p>Enabling makes this rule available to run. Automatic cleanup only runs when a schedule is started.</p>
+      <p className="admin-caption">Automatic cleanup runs only when a schedule is started.</p>
+      {!simple && <>
       {rules.map((r, i) => (
         <fieldset className="admin-rule admin-policy-rule" key={i}>
           <legend>Condition {i + 1}</legend>
@@ -508,6 +574,7 @@ export function PolicyEditor({
       >
         Add condition
       </Button>
+      </>}
       {error && <p role="alert">{error}</p>}
     </Modal>
   );

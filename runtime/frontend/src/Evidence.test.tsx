@@ -5,7 +5,7 @@ afterEach(cleanup);
 const evidence = (url?: string) => ({ verification: "verified", supports: [{ reference: { source_id: "managed", conversation_id: "chat-42", source_revision: "1", event_ids: ["u"], conversation_url: url } }], quotes: [{ event_id: "u", quote: "Keep it concise" }] });
 it("links a source conversation without adding the redundant caption", () => {
   render(<EvidenceView value={evidence("https://agent.example/chat-42")} />);
-  const link = screen.getByRole("link", { name: "chat-42" });
+  const link = screen.getByRole("link", { name: "View conversation" });
   expect(link).toHaveAttribute("href", "https://agent.example/chat-42");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.queryByText("Conversation excerpts")).not.toBeInTheDocument();

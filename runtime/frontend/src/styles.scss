@@ -1859,3 +1859,58 @@ figcaption {
 .admin-policy-rule > details {grid-column:1 / -1; padding-block:1rem;}
 .admin-policy-rule > details summary {cursor:pointer;font-weight:600;margin-bottom:1rem;}
 .admin-policy-rule > details .cds--form-item {margin-block:1rem;}
+
+/* Compact cleanup workspace. */
+.retention-simple { row-gap: 1rem; align-items: start; }
+.cleanup-list-heading, .cleanup-impact-heading, .cleanup-schedule-row {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap;
+}
+.retention-simple .cleanup-list-heading h2, .retention-simple .cleanup-impact-heading h3 { margin: 0; }
+.cleanup-list-heading { margin-bottom: .75rem; }
+.retention-simple .cleanup-rule-choice { max-width: none; padding: 1rem; line-height: 1.5; border-bottom: 1px solid theme.$border-subtle-01; }
+.cleanup-rule-choice small { display: block; color: theme.$text-secondary; margin-top: .25rem; }
+.cleanup-impact { background: theme.$layer-02; padding: 1rem 1.5rem; min-width: 0; }
+.cleanup-impact p { line-height: 1.5; }
+.retention-simple .cleanup-impact-count { font-size: 1.25rem; font-weight: 400; line-height: 1.4; margin: 1rem 0 .5rem; }
+.cleanup-impact-table { max-height: 22rem; margin-top: 1rem; }
+.cleanup-impact-table caption { text-align: left; font-size: .875rem; padding-block: .5rem; }
+.cleanup-impact-table th, .cleanup-impact-table td { padding: .5rem .75rem; font-size: .875rem; }
+.cleanup-impact-table td:last-child { overflow-wrap: anywhere; }
+.cleanup-impact-actions { margin-block: 1rem; }
+.cleanup-schedule-context { border-top: 1px solid theme.$border-subtle-01; padding-top: 1rem; }
+.retention-simple .cleanup-schedule-context h4 { margin: 0 0 .25rem; font-size: .875rem; }
+.cleanup-schedule-row p { color: theme.$text-secondary; font-size: .875rem; flex: 1 1 14rem; }
+.cleanup-create-form { padding-block: .5rem 1rem; }
+.cleanup-rule-sentence, .admin-rule-sentence { display: flex; align-items: end; flex-wrap: wrap; gap: 1rem; margin-block: 1rem; }
+.cleanup-rule-sentence > *, .admin-rule-sentence > * { flex: 1 1 8rem; min-width: 0; }
+.policy-edit-simple { padding-block: .5rem; }
+@media (max-width: 671px) {
+  .cleanup-impact { padding: 1rem; }
+  .cleanup-rule-sentence > *, .admin-rule-sentence > * { flex-basis: 100%; }
+}
+.retention-simple > :last-child > .cleanup-schedule-context {
+  background: theme.$layer-02;
+  padding: 1rem 1.5rem;
+}
+.cleanup-extra-conditions { margin-block: 1rem; font-size: .875rem; }
+.cleanup-extra-conditions summary { cursor: pointer; min-height: 1.5rem; }
+.cleanup-extra-conditions summary:focus-visible { outline: 2px solid theme.$focus; outline-offset: 2px; }
+.cleanup-extra-conditions p { margin-top: .5rem; }
+
+/* Secondary information stays secondary across memory tasks. */
+.admin-rule-sentence > span { flex: 0 0 auto; padding-bottom: .75rem; }
+.memory-mobile-meta { display: none; }
+.admin-technical-link { padding: .5rem 2rem 1rem; text-align: right; }
+.learning-status > :first-child .learning-settings { margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 671px) {
+  .catalog-column th:not(:first-child), .catalog-column td:not(:first-child) { display: none; }
+  .catalog-column .table-scroll { max-height: 22rem; overflow: auto; }
+  .memory-mobile-meta { display: block; color: var(--cds-text-secondary); font-size: .75rem; padding: 0 1rem .5rem; }
+  .admin-rule-sentence > span { flex-basis: auto; }
+  .cleanup-impact-table th, .cleanup-impact-table td { padding: .5rem; }
+}
+.admin .cleanup-impact-table table { min-width: 0; table-layout: fixed; }
+.admin .cleanup-impact-table th, .admin .cleanup-impact-table td { padding: .5rem .75rem; }
+@media (max-width: 671px) {
+  .ask-evidence-view { padding-inline-end: 1rem; }
+}

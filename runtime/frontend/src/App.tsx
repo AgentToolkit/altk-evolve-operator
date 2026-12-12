@@ -296,7 +296,7 @@ export function MemoryWorkspace({
             <p role="status">
               {busy
                 ? "Loading memories…"
-                : `${visible.length} of ${items.length} loaded memories · Page ${history.length + 1}`}
+                : `${visible.length} ${visible.length === 1 ? "memory" : "memories"}${next || history.length ? ` · Page ${history.length + 1}` : ""}`}
             </p>
             <Button
               kind="ghost"
@@ -351,6 +351,7 @@ export function MemoryWorkspace({
                         >
                           {title(item)}
                         </button>
+                        <span className="memory-mobile-meta">{item.type}{item.metadata.category ? ` · ${String(item.metadata.category)}` : ""}</span>
                       </td>
                       <td>{String(item.metadata.category || "—")}</td>
                       <td>{item.type}</td>
@@ -809,11 +810,7 @@ export default function App() {
                     <div className="ask-disclosure">
                       <div>
                         <h2>Ask Evolve</h2>
-                        <p>
-                          {focus
-                            ? focusLabel || `Memory ${focus}`
-                            : "Questions about your memories and their use"}
-                        </p>
+                        {!askOpen && <p>Questions about your memories and their use</p>}
                       </div>
                       <Button
                         kind="tertiary"
