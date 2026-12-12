@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { Admin, hasAdminPanel } from "./Admin";
@@ -96,11 +97,7 @@ describe("memory deletion integration", () => {
   });
 });
 function openConfiguration(learning = false) {
-  fireEvent.click(screen.getByRole("tab", { name: "Keep & remove memories" }));
-  if (learning)
-    fireEvent.click(
-      screen.getByRole("button", { name: "Technical settings" }),
-    );
+  fireEvent.click(screen.getByRole("tab", { name: learning ? "Status" : "Keep & remove memories" }));
 }
 
 const policy = {
@@ -174,7 +171,7 @@ describe("administration integration", () => {
       />,
     );
     openConfiguration(true);
-    await screen.findByText("No learning configurations reported.");
+    await screen.findByText("No learning configurations available.");
     expect(api).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByRole("heading", { name: "Retention policies" }),
@@ -432,9 +429,7 @@ describe("administration client capacity", () => {
       profiles({ items: [{ profile_id: "standard", revision: 1 }] }),
     );
     expect(api).toHaveBeenCalledTimes(2);
-    expect(
-      screen.getByRole("button", { name: "Inspect standard" }),
-    ).toBeDisabled();
+    expect(api).not.toHaveBeenCalledWith("/actions/read_processing_profile", expect.anything(), expect.anything());
     expect(
       screen.getByRole("button", { name: "Refresh administration" }),
     ).toBeDisabled();
@@ -442,9 +437,7 @@ describe("administration client capacity", () => {
     expect(
       screen.getByRole("button", { name: "Refresh administration" }),
     ).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "Inspect standard" }),
-    ).toBeEnabled();
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/read_processing_profile", {profile_id: "standard", revision: 1}, expect.any(AbortSignal)));
   });
   it("does not continue an obsolete read batch after capabilities change", async () => {
     let finish!: (value: unknown) => void;
@@ -503,13 +496,8 @@ describe("administration client capacity", () => {
       timeout: 2500,
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Pool busy");
-    expect(
-      await screen.findByText(
-        "No additional safeguards configured.",
-        {},
-        { timeout: 2500 },
-      ),
-    ).toBeVisible();
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/protection_status", {}, expect.any(AbortSignal)));
+    expect(screen.queryByText("No additional safeguards configured.")).not.toBeInTheDocument();
     expect(api).toHaveBeenCalledTimes(4);
     expect(
       screen.getByRole("button", { name: "Refresh administration" }),
@@ -614,14 +602,21 @@ it("refreshes recorded outcomes after an uncertain cleanup result without retryi
 });
 
 
-it("opens technical settings outside the cleanup tabs", async () => {
- const api=vi.fn(async()=>({items:[]})) as Api;
- render(<Admin api={api} capabilities={{operations:["list_processing_profiles"]}} onMemoryChanged={()=>{}}/>);
- fireEvent.click(screen.getByRole("button",{name:"Technical settings"}));
- expect(screen.getByRole("heading",{name:"Technical settings"})).toBeVisible();
- expect(screen.queryByRole("tab",{name:"Keep & remove memories"})).not.toBeInTheDocument();
- fireEvent.click(screen.getByRole("button",{name:"Back to administration"}));
+it("keeps learning settings in Status with navigation visible and a direct edit action", async () => {
+ const api=vi.fn(async(path: string) => path.endsWith("read_processing_profile") ? {profile_id:"standard",revision:1,editable:true,manifest:{processors:[{id:"facts"},{id:"guidelines"}]}} : {items:[{profile_id:"standard",revision:1,editable:true}]}) as Api;
+ render(<Admin api={api} capabilities={{operations:["list_processing_profiles","read_processing_profile","write_processing_profile"]}} onMemoryChanged={()=>{}}/>);
+ expect(await screen.findByText("Facts and preferences · Guidelines for future tasks")).toBeVisible();
+ expect(screen.getByRole("heading",{name:"Learning settings"})).toBeVisible();
  expect(screen.getByRole("tab",{name:"Keep & remove memories"})).toBeVisible();
+ expect(screen.queryByRole("button",{name:"Technical settings"})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole("button",{name:"Edit learning settings"}));
+ const editor = screen.getByRole("dialog", {name:"Edit standard"});
+ expect(editor).toBeVisible();
+ fireEvent.click(within(editor).getByRole("button",{name:"Cancel"}));
+ fireEvent.click(screen.getByRole("tab",{name:"Keep & remove memories"}));
+ expect(screen.queryByRole("heading",{name:"Learning settings"})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole("tab",{name:"Status"}));
+ expect(await screen.findByText("Facts and preferences · Guidelines for future tasks")).toBeVisible();
 });
 
 it("opens schedule editing with persisted values and saves against its revision", async () => {

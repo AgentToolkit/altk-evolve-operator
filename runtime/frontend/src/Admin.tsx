@@ -363,6 +363,45 @@ function CreateRetention({
   );
 }
 
+function LearningSettings({ api, records, loading, busy, error, canRead, canWrite, onEdit }: {
+  api: Api; records?: Row[]; loading: boolean; busy: boolean; error?: string;
+  canRead: boolean; canWrite: boolean; onEdit: (profile: Row) => void;
+}) {
+  const [details, setDetails] = useState<Record<string, Row>>({});
+  const [failures, setFailures] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setDetails({}); setFailures({});
+    if (loading || !canRead || !records) return;
+    const controller = new AbortController();
+    void (async () => {
+      for (const row of records) {
+        try {
+          const result = await api<Row>("/actions/read_processing_profile", { profile_id: row.profile_id, revision: row.revision }, controller.signal);
+          if (controller.signal.aborted) return;
+          setDetails(old => ({ ...old, [row.profile_id]: result }));
+        } catch {
+          if (controller.signal.aborted) return;
+          setFailures(old => ({ ...old, [row.profile_id]: "Couldn’t load learning settings. Refresh to try again." }));
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [api, records, loading, canRead]);
+  return <Grid className="admin-learning-settings"><Column sm={4} md={8} lg={16}>
+    <h2>Learning settings</h2>
+    {error ? <p role="alert">{error}</p> : loading ? <p role="status">Loading learning settings…</p> : !records?.length ? <p>No learning configurations available.</p> :
+      <ul className="status-learning-list">{records.map(row => {
+        const detail = details[row.profile_id];
+        const processors: Row[] = detail?.manifest?.processors || detail?.definition?.processors || [];
+        const kinds = processors.map(p => p.id === "facts" ? "Facts and preferences" : p.id === "guidelines" ? "Guidelines for future tasks" : "Additional learning");
+        return <li key={row.profile_id}><div>
+          {records.length > 1 && <h3>{row.name || row.profile_id}</h3>}
+          {failures[row.profile_id] ? <p role="alert">{failures[row.profile_id]}</p> : detail ? <p>{kinds.join(" · ") || "No learning enabled"}</p> : <p>{canRead ? "Loading learning settings…" : "Learning settings are managed by your application."}</p>}
+        </div>{detail && (detail.editable ?? row.editable) && canWrite && <Button kind="ghost" size="sm" disabled={busy || loading} aria-label={records.length > 1 ? `Edit ${row.name || row.profile_id}` : "Edit learning settings"} onClick={() => onEdit(detail)}>Edit</Button>}</li>;
+      })}</ul>}
+  </Column></Grid>;
+}
+
 export function Admin({
   api,
   capabilities,
@@ -373,7 +412,6 @@ export function Admin({
   onMemoryChanged: () => void;
 }) {
   const [panel, setPanel] = useState(0);
-  const [technicalOpen, setTechnicalOpen] = useState(false);
   const [selectedOwner, setSelectedOwner] = useState("");
   const [configuration, setConfiguration] = useState("retention");
   const [preferredPolicyId, setPreferredPolicyId] = useState("");
@@ -392,7 +430,6 @@ export function Admin({
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
-  const [profile, setProfile] = useState<Row | null>(null);
   const [report, setReport] = useState<Row | null>(null);
   const [pending, setPending] = useState<{
     heading: string;
@@ -436,7 +473,6 @@ export function Admin({
     setNotice("");
     try {
       const result = await api<Row>(`/actions/${op}`, body);
-      if (op === "read_processing_profile") setProfile(result);
       if (op === "read_retention_job") setJob(result);
       if (["mark_retention", "sweep_retention"].includes(op))
         setCollection(result);
@@ -558,12 +594,6 @@ export function Admin({
                     aria-label={heading}
                     tabIndex={0}
                   >
-                    {op === "list_processing_profiles" && (
-                      <ul className="learning-profile-list">{data[op].items.map((row: Row)=><li key={row.profile_id}>
-                        <span>{row.name || row.profile_id}</span>
-                        {can("read_processing_profile") && <Button kind="ghost" size="sm" disabled={busy || loading} onClick={()=>perform("read_processing_profile",{profile_id:row.profile_id,revision:row.revision})}>Inspect {row.profile_id}</Button>}
-                      </li>)}</ul>
-                    )}
                     {op === "list_retention_jobs" && (
                       <table className="admin-jobs">
                         <thead>
@@ -672,14 +702,7 @@ export function Admin({
                     )}
                   </div>
                 )}
-                {op === "list_processing_profiles" && profile && (
-                  <div className="admin-report">
-                    <div className="learning-profile-heading"><h3>{profile.name || profile.profile_id}</h3>
-                      {profile.editable && can("write_processing_profile") ? <Button kind="tertiary" size="sm" disabled={busy || loading} onClick={()=>setEditProfile(profile)}>Edit learning</Button> : <p>Managed in deployment configuration.</p>}
-                    </div>
-                    <ul className="learning-profile-behavior">{(profile.manifest?.processors || profile.definition?.processors || []).map((p: Row)=><li key={p.id}>{p.id === "facts" ? "Learns facts and preferences" : p.id === "guidelines" ? "Learns guidelines for future tasks" : `Additional learning: ${p.id}`}</li>)}</ul>
-                  </div>
-                )}
+
               </>
             )}
           </Column>
@@ -691,7 +714,7 @@ export function Admin({
         <Column sm={4} md={8} lg={16}>
           <div className="context">
             <div>
-              <h1>{technicalOpen ? "Technical settings" : "Administration"}</h1>
+              <h1>Administration</h1>
 
             </div>
             <Button
@@ -715,12 +738,7 @@ export function Admin({
           )}
         </Column>
       </Grid>
-      {technicalOpen && <section className="technical-settings-workspace" aria-label="Technical settings">
-        <Button kind="ghost" onClick={() => setTechnicalOpen(false)}>Back to administration</Button>
-        <p>Available learning configurations. Your application chooses which one it uses.</p>
-        {renderSections(["list_processing_profiles", "protection_status"])}
-      </section>}
-      {!technicalOpen && <Tabs
+      <Tabs
         selectedIndex={panel}
         onChange={({ selectedIndex }) => setPanel(selectedIndex)}
       >
@@ -755,6 +773,8 @@ export function Admin({
                 setPanel(2);
               }}
             />
+            {panel === 0 && can("list_processing_profiles") && <LearningSettings api={api} records={data.list_processing_profiles?.items} loading={loading} busy={busy} error={errors.list_processing_profiles} canRead={can("read_processing_profile")} canWrite={can("write_processing_profile")} onEdit={setEditProfile} />}
+            {errors.protection_status && <p role="alert">Couldn’t check deployment safeguards. Refresh to try again.</p>}
           </TabPanel>
           <TabPanel className="admin-panel">
             {panel === 1 &&
@@ -894,8 +914,8 @@ export function Admin({
             ) : null}
           </TabPanel>
         </TabPanels>
-      </Tabs>}
-      {!technicalOpen && collection && panel === 2 && configuration === "activity" && (
+      </Tabs>
+      {collection && panel === 2 && configuration === "activity" && (
         <section className="admin-extra" role="status">
           <h2>Collection result</h2>
           <p>
@@ -907,8 +927,8 @@ export function Admin({
           </p>
         </section>
       )}
-      {!technicalOpen && (can("list_processing_profiles") || can("protection_status")) && <div className="admin-technical-link"><Button kind="ghost" size="sm" onClick={() => setTechnicalOpen(true)}>Technical settings</Button></div>}
-      {!technicalOpen && job && panel === 2 && configuration === "activity" && (
+
+      {job && panel === 2 && configuration === "activity" && (
         <section className="admin-extra">
           <h2>Scheduled run details</h2>
           <p>{data.list_retention_policies?.items?.find((p: Row) => p.policy_id === job.definition?.policy_id)?.name || "Rule name unavailable"} · {({succeeded:"Completed",completed:"Completed",failed:"Failed",running:"Running",queued:"Waiting",cancelled:"Cancelled"} as Row)[job.status] || job.status}</p>
@@ -934,7 +954,6 @@ export function Admin({
           api={api}
           onClose={() => setEditProfile(null)}
           onSaved={() => {
-            setProfile(null);
             setLoading(true);
             setRevision((n) => n + 1);
           }}
