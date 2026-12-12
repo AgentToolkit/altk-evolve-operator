@@ -829,7 +829,7 @@ export function Admin({
                     {errors.list_retention_schedules}
                   </p>
                 )}
-                {!errors.list_retention_policies &&
+                {panel === 2 && !errors.list_retention_policies &&
                   !errors.list_retention_schedules && (
                     <RetentionWorkspace
                       onCreate={() => setCreateRetention({kind: "policy"})}

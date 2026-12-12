@@ -635,3 +635,12 @@ it("opens schedule editing with persisted values and saves against its revision"
   fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", { schedule_id: "daily", policy_id: "unused", expected_revision: 7, dry_run: false, spec: { ...schedule.definition.spec, schedule: "30 4 * * *", suspend: false } }));
 });
+
+it("does not preview cleanup in the background while viewing Status", async () => {
+ const api = vi.fn(async (path: string) => path.endsWith("list_retention_policies") ? {items:[policy]} : {items:[]}) as Api;
+ render(<Admin api={api} capabilities={{operations:["list_retention_policies","run_retention"]}} onMemoryChanged={()=>{}}/>);
+ await waitFor(()=>expect(screen.getByRole("button",{name:"Refresh administration"})).toBeEnabled());
+ expect(vi.mocked(api).mock.calls.some(([path])=>path.endsWith("run_retention"))).toBe(false);
+ openConfiguration();
+ await waitFor(()=>expect(vi.mocked(api).mock.calls.some(([path])=>path.endsWith("run_retention"))).toBe(true));
+});
