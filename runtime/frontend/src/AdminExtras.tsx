@@ -402,7 +402,7 @@ export function PolicyEditor({
         toggled={enabled}
         onToggle={setEnabled}
       />
-      <p className="admin-caption">Automatic cleanup runs only when a schedule is started.</p>
+      <p className="admin-caption">Automatic cleanup runs when this rule has a schedule and is on.</p>
       {!simple && <>
       {rules.map((r, i) => (
         <fieldset className="admin-rule admin-policy-rule" key={i}>

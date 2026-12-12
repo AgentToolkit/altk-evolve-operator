@@ -1936,3 +1936,11 @@ figcaption {
 
 .technical-settings-workspace .admin-group > .cds--css-grid-column { padding-inline: 0; }
 .technical-settings-workspace .admin-report { padding-inline: 0; }
+
+.policy-edit-simple .admin-rule-sentence { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.policy-edit-simple .admin-rule-sentence > :nth-child(2) { grid-column: 2 / 4; }
+@media (max-width: 671px) {
+  .policy-edit-simple .admin-rule-sentence { grid-template-columns: minmax(0, 1fr) 4.5rem auto; }
+  .policy-edit-simple .admin-rule-sentence > :nth-child(1),
+  .policy-edit-simple .admin-rule-sentence > :nth-child(2) { grid-column: 1 / 4; }
+}
