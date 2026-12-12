@@ -340,7 +340,7 @@ describe("administration integration", () => {
     );
     expect(screen.queryByLabelText("Schedule ID")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Cleanup rule")).toHaveValue("old");
-    fireEvent.click(screen.getByRole("button", { name: "Save and enable schedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     expect(
       await screen.findByText(
         "Schedule saved. It runs automatically while the rule is on.",
@@ -637,6 +637,6 @@ it("opens schedule editing with persisted values and saves against its revision"
   fireEvent.click(await screen.findByRole("button", { name: "Edit schedule" }));
   expect(screen.getByLabelText("Time (UTC)")).toHaveValue("03:15");
   fireEvent.change(screen.getByLabelText("Time (UTC)"), { target: { value: "04:30" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save and enable schedule" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/actions/write_retention_schedule", { schedule_id: "daily", policy_id: "unused", expected_revision: 7, dry_run: false, spec: { ...schedule.definition.spec, schedule: "30 4 * * *", suspend: false } }));
 });

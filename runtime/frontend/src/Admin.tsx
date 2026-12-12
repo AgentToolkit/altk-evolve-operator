@@ -333,7 +333,7 @@ function CreateRetention({
                     <SelectItem value="apply" text="Apply cleanup rule" />
                   </Select>
                   <p>
-                    Saving enables this schedule. It runs automatically while the rule is on. Runs will not overlap.
+                    This schedule runs while the rule is on. Runs will not overlap.
                   </p>
                 </>
               )}
@@ -348,7 +348,7 @@ function CreateRetention({
                   ? "Saving…"
                   : isPolicy
                     ? "Save rule"
-                    : "Save and enable schedule"}
+                    : "Save schedule"}
               </Button>
               <Button
                 type="button"
