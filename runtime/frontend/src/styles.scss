@@ -1951,3 +1951,10 @@ figcaption {
 .status-learning-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .5rem; }
 .status-learning-list h3 { font-size: .875rem; margin-bottom: .25rem; }
 .status-learning-list p { margin: 0; line-height: 1.5; }
+
+.learning-configuration-summary { width: 100%; }
+.effective-settings { margin: .75rem 0 0; max-width: 56rem; }
+.effective-settings > div { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 1fr); gap: 1rem; padding-block: .75rem; border-bottom: 1px solid var(--cds-border-subtle-01); }
+.effective-settings dt, .effective-settings dd { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.effective-settings .admin-caption { margin: .25rem 0 0; }
+@media (max-width: 671px) { .effective-settings > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

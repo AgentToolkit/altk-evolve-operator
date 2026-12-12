@@ -495,3 +495,38 @@ def test_cleanup_warning_summaries_hide_backend_identifiers():
         "Only part of the memory store was checked. These results are incomplete.",
         "A cleanup check reported a warning. Ask your application maintainer to inspect the run.",
     ]
+
+
+def test_deployment_profile_is_read_only_even_for_administrator(workspace):
+    import asyncio
+    from fastapi import HTTPException
+
+    _, manager, client, _ = workspace
+    admin = Principal(
+        "admin", frozenset({"evolve:read", "evolve:write", "evolve:admin"})
+    )
+    body = {
+        "profile_id": "shared",
+        "expected_revision": 1,
+        "definition": {"processors": [{"id": "facts", "plugin": "evolve.facts"}]},
+    }
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(manager.invoke(admin, "write_processing_profile", body))
+    assert error.value.status_code == 403
+    client.processing.put.assert_not_called()
+
+
+def test_personal_profile_cannot_disable_required_fact_learning(workspace):
+    http, _, client, _ = workspace
+    result = http.post(
+        "/api/evolve/actions/write_processing_profile",
+        json={
+            "profile_id": "mine",
+            "expected_revision": 0,
+            "definition": {
+                "processors": [{"id": "guidelines", "plugin": "evolve.guidelines"}]
+            },
+        },
+    )
+    assert result.status_code == 422
+    client.processing.put.assert_not_called()

@@ -215,7 +215,7 @@ OPERATIONS = [
         "write_processing_profile",
         ProfilePut,
         "evolve:write",
-        "Create or revise a personal processing profile; configured profiles require administrator permission.",
+        "Create or revise a personal processing profile with required fact learning; configured profiles are managed by deployment configuration.",
     ),
     Operation(
         "protection_status",
@@ -732,8 +732,7 @@ class ManagementGateway:
                         "ownership": "personal"
                         if name.startswith(prefix)
                         else "configured",
-                        "editable": name.startswith(prefix)
-                        or "evolve:admin" in principal.permissions,
+                        "editable": name.startswith(prefix),
                     }
                     for name, revision in rows
                 ]
@@ -743,20 +742,17 @@ class ManagementGateway:
             if name == "read_processing_profile":
                 result = client.processing.get(key, body.revision)
             else:
-                if (
-                    body.profile_id in self.learning.settings.allowed_profiles
-                    and "evolve:admin" not in principal.permissions
-                ):
+                if body.profile_id in self.learning.settings.allowed_profiles:
                     raise HTTPException(
                         403,
-                        "Configured profile changes require administrator permission",
+                        "This learning profile is managed by deployment configuration",
                     )
                 from altk_evolve.processing import ProfileDefinition
 
                 definition = ProfileDefinition.model_validate(body.definition)
-                if not definition.processors:
+                if not any(p.plugin == "evolve.facts" for p in definition.processors):
                     raise HTTPException(
-                        422, "A learning profile needs at least one processor"
+                        422, "Fact learning is required; guidelines are optional"
                     )
                 if "evolve:admin" not in principal.permissions:
                     for processor in definition.model_dump()["processors"]:
@@ -782,13 +778,21 @@ class ManagementGateway:
                 if body.profile_id in self.learning.settings.allowed_profiles
                 else "personal",
                 "editable": body.profile_id
-                not in self.learning.settings.allowed_profiles
-                or "evolve:admin" in principal.permissions,
+                not in self.learning.settings.allowed_profiles,
             }
         if name == "protection_status":
             return {
                 "plugins": [
-                    {"name": p.name, "hooks": p.hooks, "on_error": p.on_error}
+                    {
+                        "name": p.name,
+                        "display_name": "Personal information"
+                        if p.name == "runtime_pii"
+                        else "Secrets"
+                        if p.name == "runtime_secrets"
+                        else p.name,
+                        "hooks": p.hooks,
+                        "on_error": p.on_error,
+                    }
                     for p in client.config.hooks.plugins
                 ],
                 "changes": "deployment_configuration",

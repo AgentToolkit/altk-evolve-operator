@@ -4,7 +4,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { Admin, hasAdminPanel } from "./Admin";
@@ -602,21 +601,19 @@ it("refreshes recorded outcomes after an uncertain cleanup result without retryi
 });
 
 
-it("keeps learning settings in Status with navigation visible and a direct edit action", async () => {
- const api=vi.fn(async(path: string) => path.endsWith("read_processing_profile") ? {profile_id:"standard",revision:1,editable:true,manifest:{processors:[{id:"facts"},{id:"guidelines"}]}} : {items:[{profile_id:"standard",revision:1,editable:true}]}) as Api;
- render(<Admin api={api} capabilities={{operations:["list_processing_profiles","read_processing_profile","write_processing_profile"]}} onMemoryChanged={()=>{}}/>);
- expect(await screen.findByText("Facts and preferences · Guidelines for future tasks")).toBeVisible();
- expect(screen.getByRole("heading",{name:"Learning settings"})).toBeVisible();
- expect(screen.getByRole("tab",{name:"Keep & remove memories"})).toBeVisible();
- expect(screen.queryByRole("button",{name:"Technical settings"})).not.toBeInTheDocument();
- fireEvent.click(screen.getByRole("button",{name:"Edit learning settings"}));
- const editor = screen.getByRole("dialog", {name:"Edit standard"});
- expect(editor).toBeVisible();
- fireEvent.click(within(editor).getByRole("button",{name:"Cancel"}));
+it("shows required facts, optional guidelines and protections without offering configuration edits", async () => {
+ const api=vi.fn(async(path: string) => path.endsWith("read_processing_profile") ? {profile_id:"standard",revision:1,editable:true,manifest:{processors:[{id:"facts",config:{model:"configured-model"}}]}} : path.endsWith("protection_status") ? {plugins:[]} : {items:[{profile_id:"standard",revision:1,editable:true}]}) as Api;
+ render(<Admin api={api} capabilities={{operations:["list_processing_profiles","read_processing_profile","write_processing_profile","protection_status"]}} onMemoryChanged={()=>{}}/>);
+ expect(await screen.findByText("Always enabled")).toBeVisible();
+ expect(screen.getByText("Disabled")).toBeVisible();
+ expect(screen.getByText("configured-model")).toBeVisible();
+ expect(screen.getAllByText("Not configured")).toHaveLength(2);
+ expect(screen.queryByRole("button",{name:/Edit learning|Technical settings/})).not.toBeInTheDocument();
+ expect(screen.queryByRole("switch")).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole("tab",{name:"Keep & remove memories"}));
- expect(screen.queryByRole("heading",{name:"Learning settings"})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole("tab",{name:"Status"}));
- expect(await screen.findByText("Facts and preferences · Guidelines for future tasks")).toBeVisible();
+ expect(await screen.findByText("Always enabled")).toBeVisible();
+ expect(vi.mocked(api).mock.calls.some(([path])=>path.endsWith("write_processing_profile"))).toBe(false);
 });
 
 it("opens schedule editing with persisted values and saves against its revision", async () => {

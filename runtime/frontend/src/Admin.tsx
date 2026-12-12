@@ -14,7 +14,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import { ApiError, type Api, type Capabilities } from "./api";
-import { AdminInventory, PolicyEditor, ProfileEditor } from "./AdminExtras";
+import { AdminInventory, PolicyEditor } from "./AdminExtras";
 
 import { CleanupRecords, cleanupTime } from "./CleanupRecords";
 import { RetentionWorkspace } from "./RetentionWorkspace";
@@ -363,9 +363,9 @@ function CreateRetention({
   );
 }
 
-function LearningSettings({ api, records, loading, busy, error, canRead, canWrite, onEdit }: {
-  api: Api; records?: Row[]; loading: boolean; busy: boolean; error?: string;
-  canRead: boolean; canWrite: boolean; onEdit: (profile: Row) => void;
+function LearningSettings({ api, records, loading, error, canRead }: {
+  api: Api; records?: Row[]; loading: boolean; error?: string;
+  canRead: boolean;
 }) {
   const [details, setDetails] = useState<Record<string, Row>>({});
   const [failures, setFailures] = useState<Record<string, string>>({});
@@ -389,15 +389,27 @@ function LearningSettings({ api, records, loading, busy, error, canRead, canWrit
   }, [api, records, loading, canRead]);
   return <Grid className="admin-learning-settings"><Column sm={4} md={8} lg={16}>
     <h2>Learning settings</h2>
+    <p className="admin-caption">Managed by your service operator. Applies while memory is enabled.</p>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">Loading learning settings…</p> : !records?.length ? <p>No learning configurations available.</p> :
       <ul className="status-learning-list">{records.map(row => {
         const detail = details[row.profile_id];
         const processors: Row[] = detail?.manifest?.processors || detail?.definition?.processors || [];
-        const kinds = processors.map(p => p.id === "facts" ? "Facts and preferences" : p.id === "guidelines" ? "Guidelines for future tasks" : "Additional learning");
-        return <li key={row.profile_id}><div>
+        const facts = processors.find(p => p.id === "facts");
+        const guidelines = processors.find(p => p.id === "guidelines");
+        const model = facts?.config?.model || "Deployment default";
+        const guidelineModel = guidelines?.config?.guidelines_model || guidelines?.config?.model;
+        return <li key={row.profile_id}><div className="learning-configuration-summary">
           {records.length > 1 && <h3>{row.name || row.profile_id}</h3>}
-          {failures[row.profile_id] ? <p role="alert">{failures[row.profile_id]}</p> : detail ? <p>{kinds.join(" · ") || "No learning enabled"}</p> : <p>{canRead ? "Loading learning settings…" : "Learning settings are managed by your application."}</p>}
-        </div>{detail && (detail.editable ?? row.editable) && canWrite && <Button kind="ghost" size="sm" disabled={busy || loading} aria-label={records.length > 1 ? `Edit ${row.name || row.profile_id}` : "Edit learning settings"} onClick={() => onEdit(detail)}>Edit</Button>}</li>;
+          {failures[row.profile_id] ? <p role="alert">{failures[row.profile_id]}</p> : detail ? <>
+            <dl className="effective-settings">
+              <div><dt>Facts and preferences</dt><dd>{facts ? "Always enabled" : "Required — configuration missing"}</dd></div>
+              <div><dt>Guidelines for future tasks</dt><dd>{guidelines ? "Enabled" : "Disabled"}</dd></div>
+              <div><dt>Model</dt><dd>{model}</dd></div>
+              {guidelineModel && guidelineModel !== model && <div><dt>Guideline model</dt><dd>{guidelineModel}</dd></div>}
+            </dl>
+            {!facts && <p role="alert">Ask your service operator to restore fact learning.</p>}
+          </> : <p>{canRead ? "Loading learning settings…" : "Learning settings are managed by your application."}</p>}
+        </div></li>;
       })}</ul>}
   </Column></Grid>;
 }
@@ -419,7 +431,6 @@ export function Admin({
   const [reportPolicyId, setReportPolicyId] = useState<string | null>(null);
   const [createRetention, setCreateRetention] = useState<{kind: string; policyId?: string; schedule?: Row} | null>(null);
   const [editPolicy, setEditPolicy] = useState<Row | null>(null);
-  const [editProfile, setEditProfile] = useState<Row | null>(null);
   const [job, setJob] = useState<Row | null>(null);
   const [collection, setCollection] = useState<Row | null>(null);
   const [data, setData] = useState<Record<string, Row>>({});
@@ -773,8 +784,17 @@ export function Admin({
                 setPanel(2);
               }}
             />
-            {panel === 0 && can("list_processing_profiles") && <LearningSettings api={api} records={data.list_processing_profiles?.items} loading={loading} busy={busy} error={errors.list_processing_profiles} canRead={can("read_processing_profile")} canWrite={can("write_processing_profile")} onEdit={setEditProfile} />}
-            {errors.protection_status && <p role="alert">Couldn’t check deployment safeguards. Refresh to try again.</p>}
+            {panel === 0 && can("list_processing_profiles") && <LearningSettings api={api} records={data.list_processing_profiles?.items} loading={loading} error={errors.list_processing_profiles} canRead={can("read_processing_profile")} />}
+            {can("protection_status") && <Grid className="admin-learning-settings"><Column sm={4} md={8} lg={16}>
+              <h2>Protections</h2>
+              <p className="admin-caption">Managed by your service operator.</p>
+              {errors.protection_status ? <p role="alert">Couldn’t check protections. Refresh to try again.</p> : !data.protection_status ? <p role="status">Loading protections…</p> : <dl className="effective-settings">
+                {[{hook:"memory_pre_write", title:"Before saving memories"}, {hook:"llm_pre_call", title:"Before sending to the model"}].map(stage => {
+                  const plugins: Row[] = (data.protection_status.plugins || []).filter((p: Row) => p.hooks?.includes(stage.hook));
+                  return <div key={stage.hook}><dt>{stage.title}</dt><dd>{plugins.length ? <><span>Configured</span><p className="admin-caption">{plugins.map(p => p.display_name || p.name).join(" · ")}</p></> : "Not configured"}</dd></div>;
+                })}
+              </dl>}
+            </Column></Grid>}
           </TabPanel>
           <TabPanel className="admin-panel">
             {panel === 1 &&
@@ -943,17 +963,6 @@ export function Admin({
           onClose={() => setEditPolicy(null)}
           onSaved={() => {
             setReport(null);
-            setLoading(true);
-            setRevision((n) => n + 1);
-          }}
-        />
-      )}
-      {editProfile && (
-        <ProfileEditor
-          record={editProfile}
-          api={api}
-          onClose={() => setEditProfile(null)}
-          onSaved={() => {
             setLoading(true);
             setRevision((n) => n + 1);
           }}

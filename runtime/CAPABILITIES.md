@@ -136,3 +136,19 @@ pass, including memory-card evidence and revision-prefilled editing. Go
 unit/vet/build, API-server admission/controller tests and the schema checker pass.
 These checks use deterministic processor/judge fixtures; source connector and
 real-model deployment qualification remain separate integration evidence.
+
+### Learning configuration ownership
+
+The administration Status page reports learning configuration and protection
+coverage without offering profile or model edits. Profiles named in
+`learning.allowed_profiles` are deployment-managed and cannot be changed through
+the scoped management API, including by administrators. Personal profile writes
+must retain the `evolve.facts` processor; guidelines are optional. Configuration
+missing required fact learning is reported as needing attention, not as disabled
+by a user switch. The separate Enable Memory preference is stored in PostgreSQL
+and gates memory operations; it does not rewrite the deployment's learning profile.
+
+Protection coverage is reported separately for memory writes and model requests.
+An empty plugin list is shown as Not configured. Configured does not imply that a
+runtime health check has succeeded. Changes to protection filters remain owned by
+deployment configuration.
