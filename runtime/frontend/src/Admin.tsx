@@ -787,7 +787,7 @@ export function Admin({
               {errors.protection_status ? <p role="alert">Couldn’t check protections. Refresh to try again.</p> : !data.protection_status ? <p role="status">Loading protections…</p> : <dl className="effective-settings">
                 {[{hook:"memory_pre_write", title:"Before saving"}, {hook:"llm_pre_call", title:"Before sending"}].map(stage => {
                   const plugins: Row[] = (data.protection_status.plugins || []).filter((p: Row) => p.hooks?.includes(stage.hook));
-                  return <div key={stage.hook}><dt>{stage.title}</dt><dd>{plugins.length ? <><span>Configured</span><p className="admin-caption">{plugins.map(p => p.display_name || p.name).join(" · ")}</p></> : "Not configured"}</dd></div>;
+                  return <div key={stage.hook}><dt>{stage.title}</dt><dd>{plugins.length ? plugins.map(p => p.display_name || p.name).join(" · ") : "Not configured"}</dd></div>;
                 })}
               </dl>}
             </section></Column>}

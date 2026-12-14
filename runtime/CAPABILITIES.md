@@ -149,6 +149,6 @@ by a user switch. The separate Enable Memory preference is stored in PostgreSQL
 and gates memory operations; it does not rewrite the deployment's learning profile.
 
 Protection coverage is reported separately for memory writes and model requests.
-An empty plugin list is shown as Not configured. Configured does not imply that a
-runtime health check has succeeded. Changes to protection filters remain owned by
+Enabled protection names are shown for each stage; an empty plugin list is shown
+as Not configured. These names describe configuration, not a runtime health check. Changes to protection filters remain owned by
 deployment configuration.
