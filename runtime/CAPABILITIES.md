@@ -160,3 +160,10 @@ and `#ask` entry links remain supported, and conversation query parameters survi
 section changes. The runtime serves the application at these explicit paths while
 missing static assets still return 404. Deployment proxies must forward `/ui/*`,
 not only `/ui/`, to the runtime. API authorization remains unchanged.
+
+When protections are enabled, the runtime preset includes READI semantic detection
+(spaCy `en_core_web_trf`, CPU), regex personal identifiers and secrets, on memory
+writes and model egress. READI is included by default in this preset, matching
+CUGA's semantic extractor selection. The image packages the model and CPU PyTorch;
+build-time acceptance checks must redact a person name as well as identifiers and
+secrets. Runtime model download is not a setup requirement.

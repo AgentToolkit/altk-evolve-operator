@@ -786,6 +786,8 @@ class ManagementGateway:
                     {
                         "name": p.name,
                         "display_name": "Personal information"
+                        if p.name == "runtime_readi"
+                        else "Personal identifiers"
                         if p.name == "runtime_pii"
                         else "Secrets"
                         if p.name == "runtime_secrets"

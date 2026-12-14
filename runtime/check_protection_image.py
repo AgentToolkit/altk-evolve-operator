@@ -15,19 +15,27 @@ from evolve_runtime.protection import protection_config
 def main():
     email = "synthetic.person@example.test"
     key = "AKIA" + "IOSFODNN7EXAMPLE"
-    content = f"Contact {email}; AWS access key: {key}"
+    content = f"Contact Alice Johnson at {email}; AWS access key: {key}"
     messages = [{"role": "user", "content": content}]
     initialize_hooks(protection_config(False))
     assert dispatch_llm_pre_call(messages, purpose="protection_acceptance") == messages
     initialize_hooks(protection_config(True))
     protected = dispatch_llm_pre_call(messages, purpose="protection_acceptance")
     serialized = json.dumps(protected)
-    assert email not in serialized and key not in serialized, "Egress redaction failed"
+    assert (
+        "Alice Johnson" not in serialized
+        and email not in serialized
+        and key not in serialized
+    ), "Egress redaction failed"
     memory = dispatch_memory_pre_write(
         object(), "synthetic", [Entity(type="fact", content=content)]
     )
     serialized = json.dumps([entity.model_dump(mode="json") for entity in memory])
-    assert email not in serialized and key not in serialized, "Memory redaction failed"
+    assert (
+        "Alice Johnson" not in serialized
+        and email not in serialized
+        and key not in serialized
+    ), "Memory redaction failed"
     try:
         initialize_hooks(
             HooksConfig(

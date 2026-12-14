@@ -17,8 +17,11 @@ COPY --from=evolve pyproject.toml README.md /src/evolve/
 COPY --from=evolve altk_evolve /src/evolve/altk_evolve
 COPY runtime /src/runtime
 COPY --from=frontend /src/runtime/evolve_runtime/ui/dist /src/runtime/evolve_runtime/ui/dist
-RUN pip install '/src/evolve[server,pgvector,fastembed,pii-regex,secrets]' /src/runtime
+RUN pip install 'torch==2.8.0' --index-url https://download.pytorch.org/whl/cpu
+RUN pip install '/src/evolve[server,pgvector,fastembed,pii-regex,pii-semantic,secrets]' /src/runtime
 RUN python /src/runtime/check_core_contract.py
+# Pin the local semantic detector and package its weights for offline runtime use.
+RUN pip install 'readi-privacy==0.1.7' 'https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl'
 RUN python /src/runtime/check_protection_image.py
 ENV FASTEMBED_CACHE_PATH=/opt/models
 RUN python -c 'from fastembed import TextEmbedding; m=TextEmbedding(model_name="BAAI/bge-small-en-v1.5",cache_dir="/opt/models"); assert len(next(m.embed(["offline embedding validation"]))) == 384'
@@ -27,7 +30,7 @@ RUN chmod -R a+rX /opt/models && pip freeze > /opt/dependencies.txt
 FROM python:3.12-slim
 ENV PATH="/opt/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     FASTEMBED_CACHE_PATH=/opt/models HF_HUB_OFFLINE=1 EVOLVE_EMBEDDING_PROVIDER=fastembed \
-    HOME=/tmp TOKENIZERS_PARALLELISM=false
+    HOME=/tmp TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 COPY --from=dependencies /opt/venv /opt/venv
 COPY --from=dependencies /opt/models /opt/models
 COPY --from=dependencies /opt/dependencies.txt /opt/dependencies.txt
