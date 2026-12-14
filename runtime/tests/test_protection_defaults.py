@@ -32,9 +32,27 @@ def test_readi_warms_model_before_readiness(monkeypatch):
     from evolve_runtime.protection import RuntimeREADIPlugin
 
     detector = Mock(return_value=[])
+    monkeypatch.setattr("evolve_runtime.protection._shared_detector", lambda config: detector)
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
     monkeypatch.setattr(ReadiSemanticPIIPlugin, "startup_validate", lambda self: None)
     plugin = RuntimeREADIPlugin({})
     monkeypatch.setattr(plugin, "_detect", lambda: detector)
     plugin.startup_validate()
     detector.assert_called_once_with("Model initialization.")
+
+
+def test_identical_runtime_clients_share_detector_but_different_configs_do_not(monkeypatch):
+    from unittest.mock import Mock
+
+    from evolve_runtime import protection
+
+    factory = Mock(side_effect=lambda config: Mock(_detect=Mock(return_value=object())))
+    monkeypatch.setattr(protection, "ReadiSemanticPIIPlugin", factory)
+    protection._shared_detector.cache_clear()
+    try:
+        first = protection._shared_detector('{"readi_model":"model-a"}')
+        assert protection._shared_detector('{"readi_model":"model-a"}') is first
+        assert protection._shared_detector('{"readi_model":"model-b"}') is not first
+        assert factory.call_count == 2
+    finally:
+        protection._shared_detector.cache_clear()

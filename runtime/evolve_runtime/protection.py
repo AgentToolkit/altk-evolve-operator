@@ -1,7 +1,15 @@
 """Explicit offline-capable READI and structured redaction; disabled unless requested."""
 
+import json
+from functools import lru_cache
+
 from altk_evolve.config.hooks import HookPluginSpec, HooksConfig
 from altk_evolve.hooks.plugins.readi import ReadiSemanticPIIPlugin
+
+
+@lru_cache(maxsize=4)
+def _shared_detector(config_json):
+    return ReadiSemanticPIIPlugin(json.loads(config_json))._detect()
 
 
 class RuntimeREADIPlugin(ReadiSemanticPIIPlugin):
@@ -12,6 +20,9 @@ class RuntimeREADIPlugin(ReadiSemanticPIIPlugin):
 
         if find_spec("en_core_web_trf") is None:
             raise RuntimeError("The runtime image must package the READI spaCy model")
+        # Connection-pool clients reinitialize the process-global hook manager.
+        # Share identical detector configuration instead of reloading weights.
+        self._detector = _shared_detector(json.dumps(self.config, sort_keys=True))
         super().startup_validate()
         self._detect()("Model initialization.")
 
