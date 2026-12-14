@@ -23,7 +23,7 @@ def supervise(
     *,
     url="http://127.0.0.1:8080/livez",
     interval=5,
-    startup_timeout=180,
+    startup_timeout=600,
     failure_limit=3,
     shutdown_timeout=110,
 ):
