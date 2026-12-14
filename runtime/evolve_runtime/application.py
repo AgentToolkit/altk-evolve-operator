@@ -321,6 +321,22 @@ def create_application(
     if (built_ui / "index.html").is_file():
         ui = built_ui
     if ui.is_dir():
+        from fastapi.responses import FileResponse
+
+        async def workspace_page():
+            return FileResponse(ui / "index.html")
+
+        # Explicit SPA entry points: missing assets must still return 404.
+        for path in (
+            "memory",
+            "admin",
+            "admin/status",
+            "admin/memories",
+            "admin/retention",
+        ):
+            app.add_api_route(
+                "/ui/" + path, workspace_page, methods=["GET"], include_in_schema=False
+            )
         app.mount("/ui", StaticFiles(directory=ui, html=True), name="ui")
     app.state.learning_worker = worker
     app.state.evidence_worker = evidence_worker

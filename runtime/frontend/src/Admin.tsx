@@ -412,15 +412,21 @@ function LearningSettings({ api, records, loading, error, canRead }: {
 }
 
 export function Admin({
+  panel: routePanel,
+  onPanelChange,
   api,
   capabilities,
   onMemoryChanged,
 }: {
+  panel?: number;
+  onPanelChange?: (index: number) => void;
   api: Api;
   capabilities: Capabilities;
   onMemoryChanged: () => void;
 }) {
-  const [panel, setPanel] = useState(0);
+  const [localPanel, setLocalPanel] = useState(0);
+  const panel = routePanel ?? localPanel;
+  const setPanel = onPanelChange ?? setLocalPanel;
   const [selectedOwner, setSelectedOwner] = useState("");
   const [configuration, setConfiguration] = useState("retention");
   const [preferredPolicyId, setPreferredPolicyId] = useState("");

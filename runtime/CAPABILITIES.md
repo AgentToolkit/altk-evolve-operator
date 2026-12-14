@@ -152,3 +152,11 @@ Protection coverage is reported separately for memory writes and model requests.
 Enabled protection names are shown for each stage; an empty plugin list is shown
 as Not configured. These names describe configuration, not a runtime health check. Changes to protection filters remain owned by
 deployment configuration.
+
+Workspace sections have stable browser routes: `/ui/memory`, `/ui/admin/status`,
+`/ui/admin/memories`, and `/ui/admin/retention`. Navigation updates browser history;
+refresh and Back/Forward restore the selected section. Existing `#memory`, `#admin`,
+and `#ask` entry links remain supported, and conversation query parameters survive
+section changes. The runtime serves the application at these explicit paths while
+missing static assets still return 404. Deployment proxies must forward `/ui/*`,
+not only `/ui/`, to the runtime. API authorization remains unchanged.

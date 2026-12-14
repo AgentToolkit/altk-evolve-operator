@@ -23,6 +23,7 @@ import { Admin, hasAdminPanel } from "./Admin";
 import { Preferences } from "./AdminExtras";
 import { EvidenceView } from "./Evidence";
 import { MemoryRecord } from "./MemoryRecord";
+import { adminPaths, useWorkspaceRoute } from "./routes";
 export function Records({ value }: { value: unknown }) {
   if (value == null) return <p>Not reported</p>;
   if (Array.isArray(value))
@@ -578,7 +579,8 @@ export function MemoryWorkspace({
   );
 }
 export default function App() {
-  const [adminOpen, setAdminOpen] = useState(false);
+  const { route, navigate } = useWorkspaceRoute();
+  const adminOpen = route.startsWith("/ui/admin/");
   const [authenticationRequired, setAuthenticationRequired] = useState(false);
   const [loginPath, setLoginPath] = useState<string | undefined>();
   const [memoryEnabled, setMemoryEnabled] = useState<boolean | null>(null);
@@ -665,7 +667,7 @@ export default function App() {
   return (
     <>
       <header className="shell">
-        <a href="#memory" className="brand">
+        <a href="/ui/memory" className="brand" onClick={(event) => { event.preventDefault(); setAskOpen(false); navigate("/ui/memory"); }}>
           Evolve <strong>Memory</strong>
         </a>
         <span className="connection">
@@ -684,9 +686,8 @@ export default function App() {
             className="personal-toggle"
             aria-current={!adminOpen ? "page" : undefined}
             onClick={() => {
-              setAdminOpen(false);
+              navigate("/ui/memory");
               setAskOpen(false);
-              location.hash = "memory";
             }}
           >
             My memory
@@ -698,7 +699,7 @@ export default function App() {
             size="sm"
             className="admin-toggle"
             aria-current={adminOpen ? "page" : undefined}
-            onClick={() => setAdminOpen(true)}
+            onClick={() => navigate(adminPaths[0])}
           >
             Administration
           </Button>
@@ -772,6 +773,8 @@ export default function App() {
           </p>
         ) : adminOpen && hasAdminPanel(capabilities) ? (
           <Admin
+            panel={adminPaths.indexOf(route as typeof adminPaths[number])}
+            onPanelChange={(index) => navigate(adminPaths[index])}
             api={api}
             capabilities={capabilities}
             onMemoryChanged={() => setMemoryRevision((n) => n + 1)}
