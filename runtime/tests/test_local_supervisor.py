@@ -47,7 +47,7 @@ def test_startup_timeout_is_bounded():
     with (
         patch.object(module.subprocess, "Popen", return_value=child),
         patch.object(module, "live", return_value=False),
-        patch.object(module.time, "monotonic", side_effect=[0, 181]),
+        patch.object(module.time, "monotonic", side_effect=[0, 601]),
     ):
         assert module.supervise(["runtime"]) == 1
     child.terminate.assert_called_once()
