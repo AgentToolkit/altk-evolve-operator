@@ -32,7 +32,9 @@ def test_readi_warms_model_before_readiness(monkeypatch):
     from evolve_runtime.protection import RuntimeREADIPlugin
 
     detector = Mock(return_value=[])
-    monkeypatch.setattr("evolve_runtime.protection._shared_detector", lambda config: detector)
+    monkeypatch.setattr(
+        "evolve_runtime.protection._shared_detector", lambda config: detector
+    )
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
     monkeypatch.setattr(ReadiSemanticPIIPlugin, "startup_validate", lambda self: None)
     plugin = RuntimeREADIPlugin({})
@@ -41,7 +43,9 @@ def test_readi_warms_model_before_readiness(monkeypatch):
     detector.assert_called_once_with("Model initialization.")
 
 
-def test_identical_runtime_clients_share_detector_but_different_configs_do_not(monkeypatch):
+def test_identical_runtime_clients_share_detector_but_different_configs_do_not(
+    monkeypatch,
+):
     from unittest.mock import Mock
 
     from evolve_runtime import protection
@@ -56,3 +60,9 @@ def test_identical_runtime_clients_share_detector_but_different_configs_do_not(m
         assert factory.call_count == 2
     finally:
         protection._shared_detector.cache_clear()
+
+
+def test_semantic_redaction_can_be_disabled_without_disabling_other_filters():
+    config = protection_config(True, semantic_redaction=False)
+    assert [p.name for p in config.plugins] == ["runtime_pii", "runtime_secrets"]
+    assert all(p.on_error == "fail" for p in config.plugins)

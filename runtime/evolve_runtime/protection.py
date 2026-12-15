@@ -27,7 +27,7 @@ class RuntimeREADIPlugin(ReadiSemanticPIIPlugin):
         self._detect()("Model initialization.")
 
 
-def protection_config(enabled: bool) -> HooksConfig:
+def protection_config(enabled: bool, *, semantic_redaction: bool = True) -> HooksConfig:
     if not enabled:
         return HooksConfig(auto_discover=False)
     common = {
@@ -35,7 +35,7 @@ def protection_config(enabled: bool) -> HooksConfig:
         "mode": "sequential",
         "on_error": "fail",
     }
-    return HooksConfig(
+    config = HooksConfig(
         auto_discover=False,
         plugins=[
             HookPluginSpec(
@@ -72,3 +72,7 @@ def protection_config(enabled: bool) -> HooksConfig:
             ),
         ],
     )
+
+    if not semantic_redaction:
+        config.plugins = [p for p in config.plugins if p.name != "runtime_readi"]
+    return config

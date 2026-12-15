@@ -27,6 +27,7 @@ class RuntimeSettings(BaseModel):
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     observation: dict[str, str] | None = None
     redaction: bool = False
+    semantic_redaction: bool = True
     concurrency: int = Field(default=4, ge=1, le=32)
 
     @model_validator(mode="after")
@@ -80,7 +81,9 @@ def load_application(path):
         backend="postgres",
         settings=database,
         namespace_id=settings.namespace,
-        hooks=protection_config(settings.redaction),
+        hooks=protection_config(
+            settings.redaction, semantic_redaction=settings.semantic_redaction
+        ),
         retention_scheduler_enabled=True,
         retention_max_workers=1,
     )
