@@ -348,6 +348,11 @@ spec:
                 x-kubernetes-validations:
                 - message: maxReplicas must be at least minReplicas.
                   rule: self.maxReplicas >= self.minReplicas
+              semanticRedaction:
+                default: true
+                description: SemanticRedaction adds READI to the identifier and secret
+                  filters when redaction is enabled.
+                type: boolean
               service:
                 properties:
                   tlsSecretRef:

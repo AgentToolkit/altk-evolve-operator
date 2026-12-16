@@ -54,23 +54,25 @@ def collect_evidence(gateway, client, principal, body):
         records.append({"id": record_id, "kind": kind, "data": data})
 
     if body.conversation_id:
-        if (
-            gateway.learning.history_mode != "managed"
-            or gateway.learning.history is None
-        ):
-            raise HTTPException(409, "Conversation inspection requires managed history")
-        from .management import ConversationID
+        if gateway.learning.history_mode == "external":
+            from .external_history import read_conversation
 
-        history = gateway.run(
-            client,
-            principal,
-            "read_conversation",
-            ConversationID(conversation_id=body.conversation_id),
-        )
+            history = read_conversation(gateway.sources, scope, body.conversation_id)
+        else:
+            if gateway.learning.history is None:
+                raise HTTPException(409, "Conversation history is unavailable")
+            from .management import ConversationID
+
+            history = gateway.run(
+                client,
+                principal,
+                "read_conversation",
+                ConversationID(conversation_id=body.conversation_id),
+            )
         for index, snapshot in enumerate(history["items"][:4]):
             add(f"conversation:{index}", "interaction", snapshot)
         limitations.append(
-            "Inspected at most four archived batches from the selected conversation; partial history does not establish absence."
+            "Inspected at most four conversation batches from the selected conversation; partial history does not establish absence."
         )
     else:
         limitations.append(

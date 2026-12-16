@@ -9,6 +9,7 @@ import (
 	core "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	policy "k8s.io/api/policy/v1"
+	"k8s.io/utils/ptr"
 	"os"
 	"sigs.k8s.io/yaml"
 	"testing"
@@ -161,16 +162,57 @@ func TestLearningConfigurationIsExplicitAndBounded(t *testing.T) {
 
 func TestLocalAuthAndSourceSecretRendering(t *testing.T) {
 	data, _ := os.ReadFile("../../config/samples/evolvememory.yaml")
-	m := &v1.EvolveMemory{}; _ = yaml.Unmarshal(data,m)
-	m.Spec.Auth = v1.EvolveMemorySpecAuth{Mode:"Local",LocalUserID:"local-owner"}
-	m.Spec.SourcesSecretRef = &v1.EvolveMemorySpecModelCredentialsSecretRef{Name:"source-credentials"}
-	objects := Objects(m,catalog.Release{Image:"test"},"rev",nil,nil)
-	for _, obj := range objects { switch value := obj.(type) {
-	case *core.ConfigMap:
-		var config map[string]any; _ = json.Unmarshal([]byte(value.Data["runtime.json"]),&config)
-		if config["auth_mode"] != "Local" || config["local_user_id"] != "local-owner" || config["issuer"] != nil || config["sources_secret"] != "/run/secrets/sources/sources.json" { t.Fatal("local/source configuration incorrect") }
-	case *apps.Deployment:
-		found := false; for _, volume := range value.Spec.Template.Spec.Volumes { if volume.Name == "sources" && volume.Secret.SecretName == "source-credentials" { found=true } }
-		if !found { t.Fatal("source secret not mounted") }
-	}}
+	m := &v1.EvolveMemory{}
+	_ = yaml.Unmarshal(data, m)
+	m.Spec.Auth = v1.EvolveMemorySpecAuth{Mode: "Local", LocalUserID: "local-owner"}
+	m.Spec.SourcesSecretRef = &v1.EvolveMemorySpecModelCredentialsSecretRef{Name: "source-credentials"}
+	objects := Objects(m, catalog.Release{Image: "test"}, "rev", nil, nil)
+	for _, obj := range objects {
+		switch value := obj.(type) {
+		case *core.ConfigMap:
+			var config map[string]any
+			_ = json.Unmarshal([]byte(value.Data["runtime.json"]), &config)
+			if config["auth_mode"] != "Local" || config["local_user_id"] != "local-owner" || config["issuer"] != nil || config["sources_secret"] != "/run/secrets/sources/sources.json" {
+				t.Fatal("local/source configuration incorrect")
+			}
+		case *apps.Deployment:
+			found := false
+			for _, volume := range value.Spec.Template.Spec.Volumes {
+				if volume.Name == "sources" && volume.Secret.SecretName == "source-credentials" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("source secret not mounted")
+			}
+		}
+	}
+}
+
+func TestSemanticProtectionPreservesIdentifierFilters(t *testing.T) {
+	for _, semantic := range []*bool{nil, ptr.To(true), ptr.To(false)} {
+		data, _ := os.ReadFile("../../config/samples/evolvememory.yaml")
+		m := &v1.EvolveMemory{}
+		if err := yaml.Unmarshal(data, m); err != nil {
+			t.Fatal(err)
+		}
+		m.Spec.Redaction = true
+		m.Spec.SemanticRedaction = semantic
+		found := false
+		for _, obj := range Objects(m, catalog.Release{Image: "test"}, "rev", nil, nil) {
+			if cm, ok := obj.(*core.ConfigMap); ok {
+				var config map[string]any
+				if err := json.Unmarshal([]byte(cm.Data["runtime.json"]), &config); err != nil {
+					t.Fatal(err)
+				}
+				if config["redaction"] != true || config["semantic_redaction"] != ptr.Deref(semantic, true) {
+					t.Fatal("protection settings lost during rendering")
+				}
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("missing runtime settings")
+		}
+	}
 }

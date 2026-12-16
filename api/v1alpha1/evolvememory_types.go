@@ -262,6 +262,10 @@ type EvolveMemorySpec struct {
 	// +kubebuilder:default=false
 	// +optional
 	Redaction bool `json:"redaction,omitempty"`
+	// SemanticRedaction adds READI to the identifier and secret filters when redaction is enabled.
+	// +kubebuilder:default=true
+	// +optional
+	SemanticRedaction *bool `json:"semanticRedaction,omitempty"`
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern="^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"

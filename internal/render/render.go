@@ -32,7 +32,7 @@ func Meta(m *v1.EvolveMemory, suffix string) metav1.ObjectMeta {
 func Objects(m *v1.EvolveMemory, r catalog.Release, revision string, dns, probes []netv1.NetworkPolicyPeer) []client.Object {
 	labels := map[string]string{UIDLabel: string(m.UID)}
 	runtimeConfig := map[string]any{
-		"redaction": m.Spec.Redaction, "namespace": m.Spec.NamespaceID, "instance_id": m.Spec.TenantID, "issuer": m.Spec.Auth.IssuerURL, "audiences": m.Spec.Auth.Audiences,
+		"redaction": m.Spec.Redaction, "semantic_redaction": ptr.Deref(m.Spec.SemanticRedaction, true), "namespace": m.Spec.NamespaceID, "instance_id": m.Spec.TenantID, "issuer": m.Spec.Auth.IssuerURL, "audiences": m.Spec.Auth.Audiences,
 		"observation":     map[string]string{"revision": revision, "binding_id": m.Spec.Storage.BindingID, "image": r.Image},
 		"postgres_secret": "/run/secrets/postgres/connection.json", "embedding_model": "BAAI/bge-small-en-v1.5", "concurrency": m.Spec.Runtime.Concurrency,
 	}
@@ -62,7 +62,9 @@ func Objects(m *v1.EvolveMemory, r catalog.Release, revision string, dns, probes
 			"max_input_bytes":   ptr.Deref(learning.MaxInputBytes, 1048576),
 		}
 	}
-	if m.Spec.SourcesSecretRef != nil { runtimeConfig["sources_secret"] = "/run/secrets/sources/sources.json" }
+	if m.Spec.SourcesSecretRef != nil {
+		runtimeConfig["sources_secret"] = "/run/secrets/sources/sources.json"
+	}
 	config, _ := json.Marshal(runtimeConfig)
 	cm := &core.ConfigMap{ObjectMeta: Meta(m, "-config"), Data: map[string]string{"runtime.json": string(config)}}
 	sa := &core.ServiceAccount{ObjectMeta: Meta(m, "-runtime"), AutomountServiceAccountToken: ptr.To(false)}

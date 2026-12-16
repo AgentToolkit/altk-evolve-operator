@@ -192,3 +192,27 @@ The production manager accepts no runtime version and therefore creates no tenan
 No disposable workload cluster, real pgvector/TLS runtime, enforcing-CNI isolation, real-model recall, crash recovery, upgrade, stop/start or deletion-preserves-data acceptance tests have passed. No image build/vulnerability/license/SBOM or OpenShift gate has passed. Runtime host tests cannot substitute for those checks.
 
 Maintainer decisions and exact upstream findings are in DECISIONS.md and RUNTIME-PREREQUISITES.md. No remote repository, push, image publication or existing-cluster install was performed. Existing demos and data were not touched.
+
+## December 2026 bookshop preview verification
+
+The private bookshop PoC now runs its customer LangGraph agent, browser gateway,
+external Langfuse history, and two scoped Evolve instances in the owned local
+Kubernetes cluster. Each Evolve instance has two runtime replicas; the cluster
+itself has one node, so this is not a node-failure or production-HA claim.
+
+The runtime investigator can read an authorized conversation from its configured
+Langfuse source without creating a managed-history archive. Tests cover trusted
+user/application bindings, foreign organization isolation, wrong conversation
+responses, revision selection, and repeated cursors. Direct investigator
+correction submission still requires managed history.
+
+`spec.semanticRedaction` exposes the existing runtime semantic-protection switch;
+its omitted default remains enabled. The PoC explicitly disables it while keeping
+identifier and secret protection enabled. This does not change CUGA defaults.
+
+Validation: generate, Go tests, vet/build, envtest, schema rejection checks, and
+18 focused runtime tests passed. Live PoC checks confirmed fresh external-history
+learning, subsequent MCP retrieval of that exact memory, scoped access denials,
+and a focused model-backed investigation. A broader investigation produced an
+unknown evidence reference and was correctly rejected. These preview results do
+not supersede the production catalog/release gates described above.

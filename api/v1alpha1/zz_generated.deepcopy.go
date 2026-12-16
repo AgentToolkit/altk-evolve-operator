@@ -76,6 +76,11 @@ func (in *EvolveMemorySpec) DeepCopyInto(out *EvolveMemorySpec) {
 		*out = new(EvolveMemorySpecModelCredentialsSecretRef)
 		**out = **in
 	}
+	if in.SemanticRedaction != nil {
+		in, out := &in.SemanticRedaction, &out.SemanticRedaction
+		*out = new(bool)
+		**out = **in
+	}
 	out.Runtime = in.Runtime
 	out.Storage = in.Storage
 	out.Model = in.Model
