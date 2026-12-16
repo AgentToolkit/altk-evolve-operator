@@ -370,6 +370,15 @@ class ManagementGateway:
                     "Preserve and revalidate source lineage against a target memory.",
                 ),
             ]
+        if learning.history_mode == "external" and self.sources:
+            operations.append(
+                Operation(
+                    "read_conversation",
+                    ConversationID,
+                    "evolve:read",
+                    "Read your conversation from the configured external history source without archiving it in Evolve.",
+                )
+            )
         if learning.history_mode == "managed" and learning.history is not None:
             operations += [
                 Operation(
@@ -601,6 +610,10 @@ class ManagementGateway:
                 scope, **args, client=client
             )
             return result.model_dump(mode="json")
+        if name == "read_conversation" and self.learning.history_mode == "external":
+            from .external_history import read_conversation
+
+            return read_conversation(self.sources, scope, body.conversation_id)
         if name in {"list_conversations", "read_conversation", "delete_conversation"}:
             method = {
                 "list_conversations": "list",

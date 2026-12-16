@@ -84,3 +84,34 @@ def test_wrong_conversation_and_repeated_cursor_fail_closed():
     with pytest.raises(HTTPException) as failure:
         read_conversation(services, scope, "conversation")
     assert failure.value.status_code == 503
+
+
+def test_external_reader_is_exposed_without_managed_history_mutations():
+    from evolve_runtime.learning import LearningGateway, LearningSettings
+    from evolve_runtime.management import ManagementGateway, ConversationID
+    from evolve_runtime.auth import Principal
+
+    scope, source, services = setup()
+    source._get.return_value = {"data": [root()], "meta": {}}
+    learning = LearningGateway(
+        service=None,
+        pool=Mock(),
+        tenant="org",
+        namespace="memory",
+        application_id="app",
+        history_mode="external",
+        auth_mode="Local",
+        settings=LearningSettings(allowed_profiles=["standard"]),
+    )
+    manager = ManagementGateway(learning, sources=services)
+    assert manager.operations["read_conversation"].permission == "evolve:read"
+    assert "list_conversations" not in manager.operations
+    assert "delete_conversation" not in manager.operations
+    principal = Principal("alice", frozenset({"evolve:read"}))
+    result = manager.run(
+        Mock(),
+        principal,
+        "read_conversation",
+        ConversationID(conversation_id="conversation"),
+    )
+    assert result["items"][0]["events"][0]["message"]["role"] == "user"
